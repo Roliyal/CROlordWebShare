@@ -2,6 +2,7 @@
 if (!defined('ABSPATH')) { exit; }
 final class Crolord_Publisher_Store {
     private static $read_failed = false;
+    private static $account_lease = '';
     public static function read_failed() { return self::$read_failed; }
     public static function locked($work) {
         global $wpdb;
@@ -11,6 +12,7 @@ final class Crolord_Publisher_Store {
         if ($held && (int) $held < time()) { $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name=%s AND option_value=%s", $name, $held)); }
         $created = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO $wpdb->options (option_name,option_value,autoload) VALUES (%s,%s,'no')", $name, $lease));
         if ($created !== 1) { return new WP_Error('busy', '账号连接正在更新，请稍后再试。'); }
+        self::$account_lease = $lease;
         wp_cache_delete('crolord_publisher_accounts', 'options');
         wp_cache_delete('crolord_publisher_buffer', 'options');
         wp_cache_delete('crolord_publisher_weibo_web', 'options');
@@ -18,9 +20,21 @@ final class Crolord_Publisher_Store {
         wp_cache_delete('crolord_publisher_weibo_browser', 'options');
         wp_cache_delete('crolord_publisher_xiaohongshu', 'options');
         try { return $work(); }
-        finally { $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name=%s AND option_value=%s", $name, $lease)); }
+        finally { self::$account_lease = ''; $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name=%s AND option_value=%s", $name, $lease)); }
+    }
+    public static function account_lease_valid() {
+        if (!self::$account_lease || (int) self::$account_lease <= time()) { return false; }
+        global $wpdb; $actual = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM $wpdb->options WHERE option_name=%s", 'crolord_publisher_accounts_lock'));
+        return is_string($actual) && hash_equals(self::$account_lease, $actual);
     }
     public static function table() { global $wpdb; return $wpdb->prefix . 'crolord_publisher_jobs'; }
+    public static function platform_sql($history = false) {
+        $platforms = array_keys($history ? Crolord_Publisher_Platforms::names() : Crolord_Publisher_Platforms::selectable());
+        if (!$platforms) { return '1=0'; }
+        $platforms=array_values(array_diff($platforms,array('douyin')));
+        $base='platform IN (' . implode(',', array_map(function ($platform) { return "'" . str_replace("'", "''", $platform) . "'"; }, $platforms)) . ')';
+        return '(' . $base . " OR (platform='douyin' AND payload LIKE '%\"douyin_protocol\":\"" . Crolord_Publisher_Douyin::PROTOCOL . "\"%'))";
+    }
     public static function install() {
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -60,11 +74,11 @@ final class Crolord_Publisher_Store {
     }
     public static function get($id) {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table() . ' WHERE id=%d', $id), ARRAY_A);
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table() . ' WHERE ' . self::platform_sql(true) . ' AND id=%d', $id), ARRAY_A);
     }
     public static function jobs($post_id = 0) {
         global $wpdb;
-        $where = $post_id ? $wpdb->prepare(' WHERE post_id=%d', $post_id) : '';
+        $where = ' WHERE ' . self::platform_sql(true) . ($post_id ? $wpdb->prepare(' AND post_id=%d', $post_id) : '');
         $rows = $wpdb->get_results('SELECT * FROM ' . self::table() . $where . ' ORDER BY id DESC LIMIT 50', ARRAY_A);
         if (!is_array($rows)) { self::$read_failed = true; return array(); }
         return $rows;
@@ -72,12 +86,14 @@ final class Crolord_Publisher_Store {
     public static function latest_jobs() {
         global $wpdb;
         $table = self::table();
-        $rows = $wpdb->get_results("SELECT * FROM $table WHERE post_id=(SELECT post_id FROM (SELECT post_id FROM $table ORDER BY id DESC LIMIT 1) AS latest_article) ORDER BY id DESC", ARRAY_A);
+        $allowed = self::platform_sql(true);
+        $rows = $wpdb->get_results("SELECT * FROM $table WHERE $allowed AND post_id=(SELECT post_id FROM (SELECT post_id FROM $table WHERE $allowed ORDER BY id DESC LIMIT 1) AS latest_article) ORDER BY id DESC", ARRAY_A);
         if (!is_array($rows)) { self::$read_failed = true; return array(); }
         return $rows;
     }
     public static function enqueue($post_id, $platform, $payload, $manual) {
         global $wpdb;
+        if (!isset(Crolord_Publisher_Platforms::selectable()[$platform])) { throw new RuntimeException('同步平台已停用或不存在，未建立任务。'); }
         if ($platform === 'wechat') { throw new RuntimeException(Crolord_Publisher_Wechat_History::unavailable()->get_error_message()); }
         // The database constraint is the final authority, even with concurrent saves.
         $valid = Crolord_Publisher_Platforms::validate($platform, $payload);
@@ -85,7 +101,7 @@ final class Crolord_Publisher_Store {
         $state = is_wp_error($valid) ? 'failed' : ($available > time() ? 'scheduled' : Crolord_Publisher::waiting_state($platform,$payload));
         $error = is_wp_error($valid) ? $valid->get_error_message() : '';
         if (is_wp_error($valid)) { $available = time(); }
-        $runner=$platform==='weibo'&&Crolord_Publisher_Weibo_Browser::route($payload)?'browser':'php';
+        $runner = Crolord_Publisher::runner($platform, $payload);
         $result = $wpdb->query($wpdb->prepare('INSERT IGNORE INTO ' . self::table() . " (post_id,platform,runner,state,payload,progress,remote_ids,error_text,touched,available) VALUES (%d,%s,%s,%s,%s,'{}','[]',%s,%d,%d)", $post_id, $platform, $runner, $state, wp_json_encode($payload), $error, time(), $available));
         if (false === $result) { throw new RuntimeException('无法保存发布任务，请检查数据库写入权限。文章本身已保存。'); }
         return 1 === $result ? (int) $wpdb->insert_id : 0;
@@ -93,15 +109,15 @@ final class Crolord_Publisher_Store {
     public static function claim($target = 0) {
         global $wpdb;
         $table = self::table();
-        $wpdb->query($wpdb->prepare("UPDATE $table SET state='queued' WHERE runner='php' AND platform<>'wechat' AND state='scheduled' AND available<=%d", time()));
+        $wpdb->query($wpdb->prepare("UPDATE $table SET state='queued' WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state='scheduled' AND available<=%d", time()));
         // An interrupted final POST has an unknown outcome. Never silently repeat it.
-        $wpdb->query($wpdb->prepare("UPDATE $table SET state='unknown',error_text='工作进程中断，平台可能已接收；请核对平台后再处理。',lease='' WHERE runner='php' AND platform<>'wechat' AND state='publishing' AND touched<%d", time() - 300));
-        $wpdb->query($wpdb->prepare("UPDATE $table SET state='queued',lease='' WHERE runner='php' AND platform<>'wechat' AND state='running' AND touched<%d", time() - 300));
+        $wpdb->query($wpdb->prepare("UPDATE $table SET state='unknown',error_text='工作进程中断，平台可能已接收；请核对平台后再处理。',lease='' WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state='publishing' AND touched<%d", time() - 300));
+        $wpdb->query($wpdb->prepare("UPDATE $table SET state='queued',lease='' WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state='running' AND touched<%d", time() - 300));
         $filter = $target ? $wpdb->prepare(' AND id=%d', $target) : '';
-        $id = $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE runner='php' AND platform<>'wechat' AND state IN ('queued','external_pending') AND available<=%d" . $filter . ' ORDER BY id LIMIT 1', time()));
+        $id = $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state IN ('queued','external_pending') AND available<=%d" . $filter . ' ORDER BY id LIMIT 1', time()));
         if (!$id) { return null; }
         $lease = wp_generate_uuid4();
-        $changed = $wpdb->query($wpdb->prepare("UPDATE $table SET state='running',lease=%s,touched=%d,attempts=attempts+1 WHERE id=%d AND runner='php' AND platform<>'wechat' AND state IN ('queued','external_pending')", $lease, time(), $id));
+        $changed = $wpdb->query($wpdb->prepare("UPDATE $table SET state='running',lease=%s,touched=%d,attempts=attempts+1 WHERE id=%d AND runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state IN ('queued','external_pending')", $lease, time(), $id));
         return 1 === $changed ? self::get($id) : null;
     }
     public static function write($job, $values) {

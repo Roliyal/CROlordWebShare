@@ -1,6 +1,6 @@
 <?php
 if (!defined('ABSPATH')) exit;
-/** Password-protected shared Echoes UI. No personal-plan or API-key fallback. */
+ 
 final class Fieldnotes_ChatGPT {
     const OPTION = 'fieldnotes_chatgpt_settings';
     const COOKIE = 'fieldnotes_chat_access';
@@ -11,7 +11,7 @@ final class Fieldnotes_ChatGPT {
     private static $instance = null;
     public static function instance() { if (self::$instance === null) self::$instance = new self(); return self::$instance; }
     private static function contains_chat_shortcode($content) {
-        // Activation can run before init registers the callback; has_shortcode() then returns false.
+        
         if(!is_string($content)||!preg_match_all('/'.get_shortcode_regex(array(self::SHORTCODE)).'/s',$content,$matches,PREG_SET_ORDER))return false;
         foreach($matches as $match)if($match[1]!=='['||$match[6]!==']')return true;
         return false;
@@ -69,8 +69,8 @@ final class Fieldnotes_ChatGPT {
     private function settings() {
         $stored=get_option(self::OPTION,array());$stored=is_array($stored)?$stored:array();
         $settings=wp_parse_args($stored,array('password_hash'=>'','model'=>'','instructions'=>'你是一个清晰、友好、可靠的中文助手。','request_timeout'=>900,'allow_http_testing'=>1,'uploads_enabled'=>1,'effort'=>'','max_file_mb'=>16,'max_files'=>4,'web_search_enabled'=>1,'artifact_mb'=>64,'artifact_days'=>7));
-        // Releases through 1.12 capped even background turns at 300 seconds.
-        // Migrate those legacy limits once; explicitly saved new limits remain configurable.
+        if(class_exists('Crolord_Echoes_Bailian'))$settings=wp_parse_args($settings,Crolord_Echoes_Bailian::defaults());
+
         if(empty($stored['request_timeout_policy'])&&(int)$settings['request_timeout']<=300)$settings['request_timeout']=900;
         $settings['request_timeout']=min(1800,max(15,(int)$settings['request_timeout']));
         return $settings;
@@ -78,7 +78,8 @@ final class Fieldnotes_ChatGPT {
     public function account_assets($hook) {
         if($hook!=='settings_page_fieldnotes-chatgpt')return;
         wp_enqueue_script('crolord-echoes-account',FIELDNOTES_CHATGPT_URL.'assets/js/account.min.js',array(),FIELDNOTES_CHATGPT_VERSION,true);
-        wp_localize_script('crolord-echoes-account','crolordEchoesAccount',array('ajaxUrl'=>admin_url('admin-ajax.php','relative'),'nonce'=>wp_create_nonce('crolord_echoes_account'),'models'=>Crolord_Echoes_Account::state()['models']??array()));
+        $bailian=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration():array('enabled'=>false);
+        wp_localize_script('crolord-echoes-account','crolordEchoesAccount',array('ajaxUrl'=>admin_url('admin-ajax.php','relative'),'nonce'=>wp_create_nonce('crolord_echoes_account'),'models'=>Crolord_Echoes_Account::snapshot()['models']??array(),'bailianModels'=>class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::models():array(),'bailianFallback'=>!empty($bailian['enabled'])&&!empty($bailian['fallback'])));
     }
     private function is_chat_page() {
         $post=get_queried_object();return is_singular() && $post instanceof WP_Post && has_shortcode($post->post_content,self::SHORTCODE);
@@ -159,7 +160,7 @@ final class Fieldnotes_ChatGPT {
         if(!$this->transport_allowed() || !$page || !$this->has_access((int)$page->ID))wp_send_json_error(array('message'=>'访问已锁定，请刷新页面后重新输入口令。','code'=>'session_expired'),403);
         return $this->visitor_owner((int)$page->ID);
     }
-    /** Persistent workspace identity survives re-unlock; the separate 12-hour gate is still required. */
+     
     private function visitor_owner($page_id) {
         $settings=$this->settings();$value=$_COOKIE[self::WORKSPACE_COOKIE]??'';
         if(is_string($value)&&preg_match('/^([0-9]{10})\.([a-f0-9]{64})\.([a-f0-9]{64})$/D',$value,$parts)){
@@ -173,7 +174,7 @@ final class Fieldnotes_ChatGPT {
         $_COOKIE[self::WORKSPACE_COOKIE]=$value;
         return $owner;
     }
-    /** A single byte range keeps video seeking bounded; multipart ranges are rejected. */
+     
     public static function artifact_range($header,$size) {
         if(!is_int($size)||$size<1||$size>268435456)return false;
         if($header==='')return array(0,$size-1,200);
@@ -237,9 +238,25 @@ final class Fieldnotes_ChatGPT {
         wp_send_json_success($result);
     }
     public function ajax_models(){
-        $this->require_access();$account=Crolord_Echoes_Account::state(true);$settings=$this->settings();
-        if(!empty($account['models'])&&version_compare((string)($account['version']??'0'),'1.17.0','<'))wp_send_json_error(array('code'=>'runtime_outdated','message'=>'Echoes 运行组件正在更新，请稍后刷新。'),409);
-        wp_send_json_success(array('models'=>$account['models']??array(),'model'=>$settings['model'],'effort'=>$settings['effort'],'runtime'=>$account['version']??''));
+        $this->require_access();$settings=$this->settings();
+        $bailian=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration($settings):array('enabled'=>false);
+        if(!empty($bailian['enabled'])){
+            $runtime=Crolord_Echoes_Bailian::runtime_health();
+            if(is_wp_error($runtime))wp_send_json_error(array('code'=>$runtime->get_error_code(),'message'=>$runtime->get_error_message()),$runtime->get_error_code()==='runtime_outdated'?409:502);
+            $account=Crolord_Echoes_Account::snapshot();
+            if(($_POST['refresh']??null)==='1'){
+                $fresh=Crolord_Echoes_Account::state(true);
+                if(!empty($fresh['connected'])&&!empty($fresh['models']))$account=$fresh;
+            }
+        }else{
+            $account=Crolord_Echoes_Account::state(true);$runtime=$account;
+            if(!empty($account['models'])&&version_compare((string)($runtime['version']??'0'),'1.18.1','<'))wp_send_json_error(array('code'=>'runtime_outdated','message'=>'Echoes 运行组件版本过旧，请更新服务器组件或部署镜像。'),409);
+        }
+        $models=$account['models']??array();
+        if(class_exists('Crolord_Echoes_Bailian'))$models=Crolord_Echoes_Bailian::merge_models($models,$settings);
+        wp_send_json_success(array('models'=>$models,'model'=>$settings['model'],'effort'=>$settings['effort'],'runtime'=>$runtime['version']??'',
+            'bailian_configured'=>!empty($bailian['enabled']),'fallback_enabled'=>!empty($bailian['enabled'])&&!empty($bailian['fallback']),
+            'bailian_default_model'=>!empty($bailian['enabled'])?'bailian/'.$bailian['model']:''));
     }
     public function ajax_upload_begin(){
         $owner=$this->require_access();$settings=$this->settings();$rate='crolord_echoes_upload_'.substr($owner,0,32);$count=(int)get_transient($rate);
@@ -258,7 +275,7 @@ final class Fieldnotes_ChatGPT {
         if(!preg_match('/^[a-f0-9]{32}$/D',$id))wp_send_json_error(array('message'=>'上传标识无效。'),400);
         $this->respond(Crolord_Echoes_Account::request('upload_finish',array('visitor'=>$owner,'upload_id'=>$id),30));
     }
-    /** Short, authenticated event streams; ordinary polling remains the fallback. */
+     
     public function ajax_stream(){
         $owner=$this->require_access();$id=is_string($_POST['request_id']??null)?wp_unslash($_POST['request_id']):'';
         if(!preg_match('/^[a-f0-9]{32,64}$/D',$id))wp_send_json_error(array('message'=>'请求标识无效。'),400);
@@ -370,14 +387,16 @@ final class Fieldnotes_ChatGPT {
             foreach($tool['tools'] as $name)if(!is_string($name)||strlen($name)>128||preg_match('/[\x00-\x1f\x7f]/',$name))wp_send_json_error(array('message'=>'工具名无效。'),400);
         }
         $selected_model=is_string($_POST['model']??null)?sanitize_text_field(wp_unslash($_POST['model'])):$settings['model'];
-        if($selected_model!==''&&!preg_match('/^[a-zA-Z0-9._-]{2,100}$/D',$selected_model))wp_send_json_error(array('message'=>'模型标识无效。'),400);
+        if($selected_model!==''&&!(class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::allows_model($selected_model,$settings):preg_match('/^[a-zA-Z0-9._-]{2,100}$/D',$selected_model)))wp_send_json_error(array('message'=>'模型标识无效或未配置此百炼模型。'),400);
         $selected_effort=is_string($_POST['effort']??null)?sanitize_key(wp_unslash($_POST['effort'])):$settings['effort'];
         $conversation=is_string($_POST['conversation_id']??null)?wp_unslash($_POST['conversation_id']):null;
         if($conversation!==null&&!preg_match('/^[a-f0-9]{32}$/D',$conversation))wp_send_json_error(array('message'=>'对话标识无效。'),400);
-        // Search follows the owner setting. A stale browser toggle must not disable it.
+        
         $web_mode=!empty($settings['web_search_enabled'])?'live':'disabled';
-        $runtime=Crolord_Echoes_Account::state();
-        if(version_compare((string)($runtime['version']??'0'),'1.17.0','<'))wp_send_json_error(array('code'=>'runtime_outdated','message'=>'Echoes 运行组件正在更新，请稍后刷新。'),409);
+        $bailian=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration($settings):array('enabled'=>false);
+        $runtime=!empty($bailian['enabled'])?Crolord_Echoes_Bailian::runtime_health():Crolord_Echoes_Account::state();
+        if(is_wp_error($runtime))wp_send_json_error(array('code'=>$runtime->get_error_code(),'message'=>$runtime->get_error_message()),$runtime->get_error_code()==='runtime_outdated'?409:502);
+        if(version_compare((string)($runtime['version']??'0'),'1.18.1','<'))wp_send_json_error(array('code'=>'runtime_outdated','message'=>'Echoes 运行组件版本过旧，请更新服务器组件或部署镜像。'),409);
         $key='crolord_echoes_turn_'.hash('sha256',$owner.'|'.$id);$fingerprint=hash('sha256',wp_json_encode(array($input,$tools,$selected_model,$selected_effort,$conversation,$web_mode)));$existing=get_transient($key);
         if(is_array($existing)){
             if(!hash_equals($existing['fingerprint'],$fingerprint))wp_send_json_error(array('message'=>'重复请求的内容不一致。'),409);
@@ -398,12 +417,12 @@ final class Fieldnotes_ChatGPT {
                 set_transient($rate,$count+1,10*MINUTE_IN_SECONDS);
                 set_transient($key,array('status'=>'pending','fingerprint'=>$fingerprint),90*MINUTE_IN_SECONDS);
                 if($async){
-                    $result=Crolord_Echoes_Account::request('start',array('visitor'=>$owner,'request_id'=>$id,'messages'=>$input,'tools'=>$tools,'mcp_servers'=>Crolord_Echoes_Account::servers(),'model'=>$selected_model,'effort'=>$selected_effort,'conversation_id'=>$conversation,'web_search'=>$web_mode,'instructions'=>$settings['instructions'],'timeout'=>$settings['request_timeout'],'outputs_enabled'=>true,'artifact_limit'=>min(256,max(1,(int)$settings['artifact_mb']))*1048576,'artifact_days'=>min(30,max(1,(int)$settings['artifact_days']))),15);
+                    $result=Crolord_Echoes_Account::request('start',array('visitor'=>$owner,'request_id'=>$id,'messages'=>$input,'tools'=>$tools,'mcp_servers'=>Crolord_Echoes_Account::servers(),'model'=>$selected_model,'effort'=>$selected_effort,'conversation_id'=>$conversation,'web_search'=>$web_mode,'instructions'=>$settings['instructions'],'timeout'=>$settings['request_timeout'],'outputs_enabled'=>true,'artifact_limit'=>min(256,max(1,(int)$settings['artifact_mb']))*1048576,'artifact_days'=>min(30,max(1,(int)$settings['artifact_days'])),'bailian'=>$bailian),15);
                     set_transient($key,array('status'=>is_wp_error($result)?'uncertain':'done','fingerprint'=>$fingerprint,'result'=>is_wp_error($result)?null:$result),90*MINUTE_IN_SECONDS);
                 }else{
-                $result=apply_filters('crolord_echoes_shared_reply',new WP_Error('shared_provider_missing','共享对话服务尚未接通。'),$input,array('visitor'=>$owner,'request_id'=>$id,'model'=>$settings['model'],'instructions'=>$settings['instructions'],'timeout'=>$settings['request_timeout']));
+                $result=apply_filters('crolord_echoes_shared_reply',new WP_Error('shared_provider_missing','共享对话服务尚未接通。'),$input,array('visitor'=>$owner,'request_id'=>$id,'model'=>$selected_model,'effort'=>$selected_effort,'conversation_id'=>$conversation,'tools'=>$tools,'mcp_servers'=>Crolord_Echoes_Account::servers(),'web_search'=>$web_mode,'instructions'=>$settings['instructions'],'timeout'=>$settings['request_timeout'],'outputs_enabled'=>true,'artifact_limit'=>min(256,max(1,(int)$settings['artifact_mb']))*1048576,'artifact_days'=>min(30,max(1,(int)$settings['artifact_days'])),'bailian'=>$bailian));
                 if(!is_wp_error($result) && (!is_array($result) || !is_string($result['text']??null) || trim($result['text'])==='' || strlen($result['text'])>262144 || ($result['completed']??false)!==true))$result=new WP_Error('shared_incomplete','共享服务未返回完整回复，本次没有保存为成功。');
-                if(!is_wp_error($result))$result=array('text'=>$result['text']);
+                if(!is_wp_error($result))$result=array_intersect_key($result,array_flip(array('text','completed','model','effort','provider','fallback','context','web_search','model_verified','activity','sources','references','elapsed','artifacts','artifact_notices')));
                 set_transient($key,array('status'=>is_wp_error($result)?'uncertain':'done','fingerprint'=>$fingerprint,'result'=>is_wp_error($result)?null:$result),90*MINUTE_IN_SECONDS);
                 }
                 }
@@ -416,6 +435,7 @@ final class Fieldnotes_ChatGPT {
     public function register_settings() { register_setting(self::GROUP,self::OPTION,array('type'=>'array','sanitize_callback'=>array($this,'sanitize_settings'))); }
     public function sanitize_settings($input) {
         $new=$this->settings();$input=is_array($input)?$input:array();
+        if(class_exists('Crolord_Echoes_Bailian'))$new=Crolord_Echoes_Bailian::sanitize($input,$new);
         $new['allow_http_testing']=!empty($input['allow_http_testing'])?1:0;
         $new['web_search_enabled']=!empty($input['web_search_enabled'])?1:0;
         $password=is_string($input['page_password']??null)?$input['page_password']:'';
@@ -425,7 +445,10 @@ final class Fieldnotes_ChatGPT {
             elseif($length<8 || strlen($password)>512)add_settings_error(self::OPTION,'password_length','页面口令至少 8 个字符，且不超过 512 字节。');
             else $new['password_hash']=password_hash($password,PASSWORD_DEFAULT);
         }
-        if(is_string($input['model']??null) && ($input['model']===''||preg_match('/^[a-zA-Z0-9._-]{2,100}$/D',$input['model'])))$new['model']=$input['model'];
+        if(is_string($input['model']??null) && ($input['model']===''||(class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::valid_model_id($input['model']):preg_match('/^[a-zA-Z0-9._-]{2,100}$/D',$input['model'])))){
+            if(strpos($input['model'],'bailian/')===0 && !in_array(substr($input['model'],8),$new['bailian_models']??array(),true))add_settings_error(self::OPTION,'bailian_default','默认模型未保存：该百炼模型不在配置列表中。');
+            else $new['model']=$input['model'];
+        }
         if(is_string($input['instructions']??null) && strlen($input['instructions'])<=6000)$new['instructions']=sanitize_textarea_field($input['instructions']);
         $new['request_timeout']=min(1800,max(15,is_scalar($input['request_timeout']??null)?absint($input['request_timeout']):$new['request_timeout']));
         $new['request_timeout_policy']=1;
@@ -446,7 +469,7 @@ final class Fieldnotes_ChatGPT {
                 if(!preg_match('/^[a-zA-Z0-9_-]{1,40}$/D',$id)||isset($ids[$id])||!is_array($parsed)||($parsed['scheme']??'')!=='https'||!empty($parsed['user'])||!empty($parsed['pass'])||!empty($parsed['fragment'])||!$tools||count($tools)>512){$invalid=true;add_settings_error(self::OPTION,'mcp_invalid','MCP 配置未保存：需要唯一标识、公网 HTTPS 地址和明确允许的工具名。');continue;}
                 $valid=true;foreach($tools as $tool)if(strlen($tool)>128||preg_match('/[\x00-\x1f\x7f]/',$tool))$valid=false;
                 if(!$valid){$invalid=true;add_settings_error(self::OPTION,'mcp_tools','MCP 工具名无效。');continue;}
-                // Credentials never silently move to another service address.
+                
                 $secret=empty($row['clear_token'])&&($old[$id]['url']??'')===$url?($old[$id]['secret']??''):'';
                 $token=is_string($row['token']??null)?trim($row['token']):'';
                 if($token!==''){
@@ -458,11 +481,11 @@ final class Fieldnotes_ChatGPT {
             }
             if(!$invalid)$new['echoes_mcp']=$servers;
         }
-        return $new; // Preserve legacy credentials and unsupported settings without executing them.
+        return $new; 
     }
     public function render_settings_page() {
         if(!current_user_can('manage_options'))return;
-        $settings=$this->settings();$page=$this->chat_page();$ready=$this->shared_ready();$account=Crolord_Echoes_Account::state();
+        $settings=$this->settings();$page=$this->chat_page();$account=Crolord_Echoes_Account::snapshot();
         include FIELDNOTES_CHATGPT_DIR.'views/settings-shared.php';
     }
 
@@ -482,8 +505,7 @@ final class Fieldnotes_ChatGPT {
         $settings = $this->settings();
         if (empty($settings['password_hash']) || empty($_COOKIE[self::COOKIE]) || !is_string($_COOKIE[self::COOKIE])) { return false; }
         $token = sanitize_text_field(wp_unslash($_COOKIE[self::COOKIE]));
-        // Each unlock gets a random session identity; two visitors unlocking in
-        // the same second must never share workspace ownership or file access.
+
         if (!preg_match('/^([0-9]{10})\.([a-f0-9]{32})\.([a-f0-9]{64})$/D', $token, $matches)) { return false; }
         $expires = (int) $matches[1];
         if ($expires < time() || $expires > time() + 12 * HOUR_IN_SECONDS + 60) { return false; }
@@ -504,7 +526,7 @@ final class Fieldnotes_ChatGPT {
     }
     private function write_cookie($value, $expires, $cookie_name=self::COOKIE) {
         $path = defined('COOKIEPATH') && COOKIEPATH ? COOKIEPATH : '/';
-        // The cookie must reach both the public page and admin-ajax.php.
+        
         $ajax_path = wp_parse_url(admin_url('admin-ajax.php', 'relative'), PHP_URL_PATH);
         if (!is_string($ajax_path) || strpos($ajax_path, trailingslashit($path)) !== 0) $path = '/';
         $domain = defined('COOKIE_DOMAIN') && COOKIE_DOMAIN ? COOKIE_DOMAIN : '';

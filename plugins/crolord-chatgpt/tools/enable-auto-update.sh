@@ -40,7 +40,7 @@ for path in source.rglob('*'):
   data=path.read_bytes()
   if name.endswith('.py'):ast.parse(data.decode(),feature_version=(3,9))
   files[name]=data
-assert all(n in files for n in ('echoes-server.py','echoes_files.py','echoes_mcp.py','echoes_update.py','echoes_sessions.py','echoes_events.py','echoes_artifacts.py','echoes_documents.py','echoes_toolbox.py','echoes_clock.py','vendor/pypdf/__init__.py'))
+assert all(n in files for n in ('echoes-server.py','echoes_files.py','echoes_mcp.py','echoes_update.py','echoes_sessions.py','echoes_events.py','echoes_artifacts.py','echoes_documents.py','echoes_toolbox.py','echoes_clock.py','echoes_bailian.py','echoes_names.py','vendor/pypdf/__init__.py'))
 digest=hashlib.sha256(json.dumps({n:hashlib.sha256(d).hexdigest() for n,d in files.items()},sort_keys=True,separators=(',',':')).encode()).hexdigest();release=root/digest
 if release.is_symlink():raise SystemExit('运行版本目录不允许符号链接。')
 user=pwd.getpwnam('crolord-echoes');temporary=Path(tempfile.mkdtemp(prefix='migrate-',dir=root))

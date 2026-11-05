@@ -1,5 +1,27 @@
 (function(){
   'use strict';
+  var gate=document.querySelector('.crks-life-gate'),gateCopy=gate&&gate.querySelector('[data-crks-copy-phrase]');
+  if(gateCopy){
+    var gatePhrase=gate.querySelector('[data-crks-phrase]'),gateStatus=gate.querySelector('[data-crks-copy-status]'),copyTimer=0;
+    function fallbackCopy(value){
+      var active=document.activeElement,selection=window.getSelection(),ranges=[],field=document.createElement('textarea');
+      if(selection)for(var i=0;i<selection.rangeCount;i++)ranges.push(selection.getRangeAt(i).cloneRange());
+      field.value=value;field.readOnly=true;field.style.cssText='position:fixed;top:0;left:-9999px;font-size:16px;opacity:0';document.body.appendChild(field);
+      try{field.focus({preventScroll:true});field.select();field.setSelectionRange(0,value.length);return document.execCommand('copy');}
+      finally{field.remove();if(active&&active.focus)active.focus({preventScroll:true});if(selection){selection.removeAllRanges();ranges.forEach(function(range){selection.addRange(range);});}}
+    }
+    gateCopy.hidden=false;
+    gateCopy.addEventListener('click',function(){
+      if(gateCopy.disabled||!gatePhrase)return;
+      var value=gatePhrase.textContent.trim(),copied;
+      gateCopy.disabled=true;gateStatus.textContent='';clearTimeout(copyTimer);
+      try{copied=navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(value).catch(function(){if(!fallbackCopy(value))throw Error('copy');}):fallbackCopy(value)?Promise.resolve():Promise.reject(Error('copy'));}
+      catch(ignore){copied=Promise.reject(Error('copy'));}
+      Promise.resolve(copied).then(function(){gateCopy.classList.add('is-copied');gateCopy.setAttribute('aria-label','口令已复制');gateCopy.title='口令已复制';gateStatus.textContent='口令已复制。';})
+        .catch(function(){gateCopy.classList.remove('is-copied');gateStatus.textContent='暂时无法复制，请长按口令复制。';})
+        .finally(function(){gateCopy.disabled=false;copyTimer=setTimeout(function(){gateCopy.classList.remove('is-copied');gateCopy.setAttribute('aria-label','复制口令');gateCopy.title='复制口令';},1800);});
+    });
+  }
   var root=document.querySelector('.boughs-keepsakes');if(!root||root.dataset.purchaseReady)return;
   root.dataset.purchaseReady='1';root.classList.add('has-purchase-js');
   var config=window.crolordKeepsakes||{},bar=root.querySelector('.fn-keepsakes-selection'),caption=root.querySelector('.fn-keepsakes-selection-caption'),clear=root.querySelector('.fn-keepsakes-clear'),review=root.querySelector('.fn-keepsakes-review');

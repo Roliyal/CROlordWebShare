@@ -115,22 +115,30 @@
     }
     return { latlng: [best.point[1], best.point[0]], box: box };
   }
+  var regionFormatters = {};
+  function regionFormatter(locale) {
+    if (!Object.prototype.hasOwnProperty.call(regionFormatters, locale)) {
+      try { regionFormatters[locale] = window.Intl && Intl.DisplayNames ? new Intl.DisplayNames(locale, { type: 'region' }) : null; }
+      catch (error) { regionFormatters[locale] = null; }
+    }
+    return regionFormatters[locale];
+  }
   function regionName(region) {
     if (region.code === 'TW') return '中国台湾';
     if (region.code === 'HK') return '中国香港';
     if (region.code === 'MO') return '中国澳门';
-    try { if (window.Intl && Intl.DisplayNames && /^[A-Z]{2}$/.test(region.code)) return new Intl.DisplayNames('zh-CN', { type: 'region' }).of(region.code); } catch (error) {}
+    try { var formatter = regionFormatter('zh-CN'); if (formatter && /^[A-Z]{2}$/.test(region.code)) return formatter.of(region.code); } catch (error) {}
     return region.name;
   }
   var atlas = (window.fntmAtlas || []).map(function (region) {
-    region.boxes = regionPolygons(region).map(function (polygon) {
+    if (!Array.isArray(region.boxes)) region.boxes = regionPolygons(region).map(function (polygon) {
       return polygon[0].reduce(function (b, p) { return [Math.min(b[0],p[0]),Math.min(b[1],p[1]),Math.max(b[2],p[0]),Math.max(b[3],p[1])]; }, [180,90,-180,-90]);
     });
     region.names = [region.name.toLocaleLowerCase()];
     if (window.Intl && Intl.DisplayNames && /^[A-Z]{2}$/.test(region.code)) {
-      ['zh-CN','en'].forEach(function (locale) { try { region.names.push(new Intl.DisplayNames(locale,{type:'region'}).of(region.code).toLocaleLowerCase()); } catch (e) {} });
+      ['zh-CN','en'].forEach(function (locale) { try { var formatter=regionFormatter(locale); if(formatter)region.names.push(formatter.of(region.code).toLocaleLowerCase()); } catch (e) {} });
     }
-    region.labelAnchor = regionAnchor(region); region.label = regionName(region);
+    if (!region.labelAnchor) region.labelAnchor = regionAnchor(region); region.label = regionName(region);
     return region;
   });
   function locateRegion(point) {
@@ -168,13 +176,31 @@
     var osmCredit=wrapper.querySelector('[data-map-osm-credit]'),detailCredit=wrapper.querySelector('[data-map-detail-credit]'),mapboxLogo=null,hasBoundaries=points.some(function(p){return !!p.boundary;});
     var visible = points, visibleIds = new Set(), activeId = '', previousActive = '', offset = 0, pageSize = 40, epoch = 0, searchTimer, resizeFrame, boundaryFrame, tileTimer, tiles = null, detailed = false;
     var center = settings.center || config.center || [23,12], zoom = Number(settings.zoom || config.zoom || 2), reduced = !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var indexPanel=wrapper.querySelector('.fntm-map-places'),indexToggle=wrapper.querySelector('.fntm-index-toggle'),indexTimer=0,indexEnabled=false,indexOpen=false,indexHovered=false,indexKeyboard=false;
+    function indexFocused(){return indexKeyboard&&(indexPanel.contains(document.activeElement)||indexToggle===document.activeElement);}
+    function setIndex(open,restore){
+      if(!indexEnabled)return;clearTimeout(indexTimer);
+      if(!open&&indexPanel.contains(document.activeElement)){if(!restore&&indexFocused())return;indexToggle.focus({preventScroll:true});}
+      indexOpen=open;wrapper.dataset.indexOpen=String(open);indexPanel.inert=!open;indexPanel.setAttribute('aria-hidden',String(!open));
+      indexToggle.setAttribute('aria-expanded',String(open));var label=open?'收起足迹索引':'展开足迹索引';indexToggle.setAttribute('aria-label',label);indexToggle.title=label;
+    }
+    function hideIndexLater(delay){clearTimeout(indexTimer);if(!indexEnabled||!indexOpen)return;indexTimer=setTimeout(function(){if(!indexHovered&&!indexFocused())setIndex(false);},delay);}
+    function prepareIndex(){
+      if(!map||!indexPanel||!indexToggle)return;indexEnabled=true;wrapper.classList.add('has-index-drawer');indexToggle.hidden=false;
+      setIndex(false);
+      indexToggle.addEventListener('click',function(){setIndex(!indexOpen,true);});
+      [indexPanel,indexToggle].forEach(function(target){target.addEventListener('pointerenter',function(event){if(event.pointerType==='touch')return;indexHovered=true;clearTimeout(indexTimer);});target.addEventListener('pointerleave',function(event){if(event.pointerType==='touch')return;indexHovered=false;hideIndexLater(900);});target.addEventListener('focusin',function(){clearTimeout(indexTimer);});target.addEventListener('focusout',function(){hideIndexLater(900);});});
+      wrapper.addEventListener('pointerdown',function(){indexKeyboard=false;},{passive:true});
+      wrapper.addEventListener('keydown',function(event){indexKeyboard=true;if(event.key==='Escape'&&indexOpen&&(indexPanel.contains(event.target)||event.target===indexToggle)){event.preventDefault();event.stopPropagation();setIndex(false,true);}});
+      node.addEventListener('pointerdown',function(){setIndex(false,true);},{passive:true});
+    }
     var empty = el('div','fntm-map-empty'); empty.hidden=true; node.parentNode.appendChild(empty);
     var detailPanel = el('section', 'fntm-map-detail'); detailPanel.hidden = true; detailPanel.setAttribute('aria-label', '地点详情');
     var detailClose = el('button', 'fntm-detail-close', '×'); detailClose.type = 'button'; detailClose.setAttribute('aria-label', '关闭地点详情');
     var detailBody = el('div', 'fntm-map-detail-body'); detailBody.setAttribute('aria-live', 'polite');
     detailPanel.append(detailClose, detailBody); node.parentNode.appendChild(detailPanel);
     function clearDetail() { detailPanel.hidden = true; detailPanel.removeAttribute('data-place-id'); if (focusMarker && map) map.removeLayer(focusMarker); focusMarker = null; }
-    detailClose.addEventListener('click', function () { var card = cards.get(activeId), restore = detailPanel.contains(document.activeElement); setActive('', false); scheduleCities(); if (restore && card) card.querySelector('button').focus({ preventScroll: true }); });
+    detailClose.addEventListener('click', function () { var card = cards.get(activeId), restore = detailPanel.contains(document.activeElement); setActive('', false); scheduleCities(); if (restore && card) { setIndex(true); card.querySelector('button').focus({ preventScroll: true }); } });
     function state(name,text) { wrapper.dataset.mapState=name;if(status)status.hidden=!text;if(statusText)statusText.textContent=text||'';if(retry)retry.hidden=!tiles;if(browse)browse.hidden=!!map; }
     function setActive(id,scroll) {
       activeId=String(id||'');
@@ -187,7 +213,7 @@
     }
     function selectPoint(point) {
       if(!visibleIds.has(String(point.id))){if(search)search.value='';if(country)country.value='';if(year)year.value='';render(false);}
-      setActive(point.id,true);wrapper.dataset.view='map';if(!map)return;map.stop();
+      setActive(point.id,true);wrapper.dataset.view='map';if(!map)return;setIndex(false,true);map.stop();
       var marker=getMarker(point);if(!shown.has(String(point.id))){markerLayer.addLayer(marker);shown.add(String(point.id));}
       // Move smoothly at a consistent regional scale; keep the detail card docked.
       if (focusMarker) map.removeLayer(focusMarker);
@@ -225,11 +251,25 @@
       wrapper.dataset.markersReady='0';if(queue.length)chunk();else wrapper.dataset.markersReady='1';
     }
     function regionStyle(feature){var visited=visitedRegions.has(feature.properties.id);return {color:visited?'#a59d89':'#d9dadd',weight:visited?.8:.55,fillColor:visited?'#bcb39d':'#eeeeef',fillOpacity:detailed?(visited?.24:0):1,opacity:detailed?(visited?.65:.15):1,interactive:false};}
-    var visitedRegions=new Set();
+    var visitedRegions=new Set(), regionMarkers=new Map(), countryIndex=0, countryTimer=null, mapAlive=true;
+    // Keep controls and navigation responsive while the complete atlas is drawn.
+    function loadCountries() {
+      countryTimer=null;
+      if(!mapAlive||!map||!countries)return;
+      var until=performance.now()+5;
+      do {
+        if(countryIndex>=atlas.length)break;
+        var region=atlas[countryIndex++];
+        countries.addData({type:'Feature',properties:{id:region.id},geometry:region.geometry});
+      } while(countryIndex<atlas.length&&performance.now()<until);
+      if(countryIndex<atlas.length)countryTimer=window.setTimeout(loadCountries,0);
+      else wrapper.dataset.regionsReady='1';
+    }
     function paintRegions(){visitedRegions=new Set(visible.map(function(p){return p.region;}).filter(Boolean));wrapper.dataset.visitedRegions=Array.from(visitedRegions).join(',');if(regionCount)regionCount.textContent=visitedRegions.size?visitedRegions.size+' 个区域':'';if(countries)countries.setStyle(regionStyle);}
     function updateRegionNames() {
       if (!map || !nameLayer) return;
-      nameLayer.clearLayers(); if (detailed) return;
+      if (detailed) { nameLayer.clearLayers(); regionMarkers.clear(); return; }
+      var nextNames=new Set();
       var size = map.getSize(), rect = node.getBoundingClientRect(), occupied = [];
       node.querySelectorAll('.leaflet-marker-icon:not(.fntm-region-label),.fntm-place-label').forEach(function (element) {
         var b = element.getBoundingClientRect(); if (b.width && b.height) occupied.push([b.left - rect.left - 4, b.top - rect.top - 4, b.right - rect.left + 4, b.bottom - rect.top + 4]);
@@ -248,8 +288,20 @@
           if (box[0] < 10 || box[1] < 10 || box[2] > size.x - 10 || box[3] > size.y - 10 || occupied.some(function (b) { return box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]; })) return false;
           occupied.push(box); placement = map.containerPointToLatLng([x, y]); return true;
         });
-        if (placement) window.L.marker(placement, { pane: 'fntm-names', interactive: false, keyboard: false, icon: window.L.divIcon({ className: 'fntm-region-label' + (item.visited ? ' is-visited' : ''), html: el('span', '', region.label), iconSize: [width, height], iconAnchor: [width / 2, height / 2] }) }).addTo(nameLayer);
+        if (placement) {
+          nextNames.add(region.id);
+          var cached=regionMarkers.get(region.id), nextIcon=null;
+          if(!cached||cached.visited!==item.visited)nextIcon=window.L.divIcon({className:'fntm-region-label'+(item.visited?' is-visited':''),html:el('span','',region.label),iconSize:[width,height],iconAnchor:[width/2,height/2]});
+          if(!cached){
+            cached={marker:window.L.marker(placement,{pane:'fntm-names',interactive:false,keyboard:false,icon:nextIcon}).addTo(nameLayer),visited:item.visited};
+            regionMarkers.set(region.id,cached);
+          }else{
+            cached.marker.setLatLng(placement);
+            if(nextIcon){cached.marker.setIcon(nextIcon);cached.visited=item.visited;}
+          }
+        }
       });
+      regionMarkers.forEach(function(cached,id){if(!nextNames.has(id)){nameLayer.removeLayer(cached.marker);regionMarkers.delete(id);}});
     }
     function updateCities(){
       markers.forEach(function (marker, id) { if (marker.getElement()) { if (id === activeId) marker.closeTooltip(); else marker.openTooltip(); } });
@@ -257,7 +309,7 @@
       if(!map||!cityLayer)return;var next=new Map();if(map.getZoom()>=4){var viewport=map.getBounds().pad(.15);visible.filter(function(p){return p.boundary&&viewport.contains([p.lat,p.lng]);}).slice(0,32).forEach(function(p){var id=String(p.id),layer=cityCache.get(id);if(!layer){layer=window.L.geoJSON(p.boundary,{interactive:false,pane:'fntm-cities',style:{color:'#91815e',weight:1,fillColor:'#b9a883',fillOpacity:.48}});cityCache.set(id,layer);}next.set(id,layer);if(!citiesShown.has(id))cityLayer.addLayer(layer);});}citiesShown.forEach(function(layer,id){if(!next.has(id))cityLayer.removeLayer(layer);});citiesShown=next;wrapper.dataset.visibleCities=String(next.size);
     }
     function scheduleCities(){if(boundaryFrame)cancelAnimationFrame(boundaryFrame);boundaryFrame=requestAnimationFrame(updateCities);}
-    function fit(force){if(!map||(!force&&settings.fitBounds===false))return;map.stop();if(visible.length>1)map.fitBounds(visible.map(function(p){return [p.lat,p.lng];}),{padding:[42,42],maxZoom:6,animate:false});else if(visible.length===1)map.setView([visible[0].lat,visible[0].lng],Math.max(zoom,7),{animate:false});else map.setView(center,zoom,{animate:false});}
+    function fit(force){if(!map||(!force&&settings.fitBounds===false))return;map.stop();map.invalidateSize({pan:true});var padding=map.getSize().x<600?[32,40]:[56,44];if(visible.length>1)map.fitBounds(visible.map(function(p){return [p.lat,p.lng];}),{padding:padding,maxZoom:6,animate:false});else if(visible.length===1)map.setView([visible[0].lat,visible[0].lng],Math.max(zoom,7),{animate:false});else map.setView(center,zoom,{animate:false});}
     function render(shouldFit){
       ++epoch;offset=0;setActive('',false);if(map)map.closePopup();var c=country?country.value:'',y=year?year.value:'',q=search?search.value.trim().toLocaleLowerCase():'';
       visible=points.filter(function(p){return (!c||p.country===c)&&(!y||p.year===y)&&(!q||p.searchText.indexOf(q)!==-1);});visibleIds=new Set(visible.map(function(p){return String(p.id);}));renderList();paintRegions();if(count)count.textContent=visible.length+' / '+points.length+' 处地点';empty.hidden=visible.length>0;empty.replaceChildren();if(!visible.length)empty.appendChild(noResults());syncMarkers(epoch);if(shouldFit)fit(false);scheduleCities();
@@ -279,18 +331,21 @@
     function addOptions(select,values,reverse){if(!select)return;values.sort(function(a,b){return a.localeCompare(b,undefined,{numeric:true});});if(reverse)values.reverse();values.forEach(function(v){var option=el('option','',v);option.value=v;select.appendChild(option);});}
     addOptions(country,Array.from(new Set(points.map(function(p){return p.country;}).filter(Boolean))),false);addOptions(year,Array.from(new Set(points.map(function(p){return p.year;}).filter(Boolean))),true);
     try{if(window.L){
-      map=window.L.map(node,{scrollWheelZoom:false,worldCopyJump:true,zoomControl:false,attributionControl:false,minZoom:1,maxZoom:19,preferCanvas:true,zoomAnimation:!reduced,fadeAnimation:false}).setView(center,zoom);window.L.control.zoom({position:'topright'}).addTo(map);
+      map=window.L.map(node,{scrollWheelZoom:false,worldCopyJump:true,zoomControl:false,attributionControl:false,minZoom:0,maxZoom:19,zoomSnap:.25,zoomDelta:.5,preferCanvas:true,zoomAnimation:!reduced,fadeAnimation:false}).setView(center,zoom);window.L.control.zoom({position:'topright'}).addTo(map);
       var atlasPane=map.createPane('fntm-atlas');atlasPane.style.zIndex='250';atlasPane.style.pointerEvents='none';map.createPane('fntm-cities').style.zIndex='410';
       var namesPane = map.createPane('fntm-names'); namesPane.style.zIndex = '450'; namesPane.style.pointerEvents = 'none'; nameLayer = window.L.layerGroup().addTo(map);
-      if(atlas.length){countries=window.L.geoJSON({type:'FeatureCollection',features:atlas.map(function(r){return {type:'Feature',properties:{id:r.id},geometry:r.geometry};})},{pane:'fntm-atlas',interactive:false,smoothFactor:1.5,style:regionStyle}).addTo(map);}
+      wrapper.dataset.regionsReady=atlas.length?'0':'1';
+      if(atlas.length){countries=window.L.geoJSON(null,{pane:'fntm-atlas',interactive:false,smoothFactor:1.5,style:regionStyle}).addTo(map);}
       cityLayer=window.L.layerGroup().addTo(map);
       markerLayer=settings.cluster!==false&&window.L.markerClusterGroup?window.L.markerClusterGroup({maxClusterRadius:Number(config.clusterRadius||55),showCoverageOnHover:false,spiderfyOnMaxZoom:true,animate:!reduced,animateAddingMarkers:false,removeOutsideVisibleBounds:true}):window.L.layerGroup();markerLayer.addTo(map);map.on('moveend zoomend',scheduleCities);state('ready','');
     }else state('unavailable','地图暂时未能展开，足迹索引仍可浏览。');}catch(e){if(map)map.remove();map=null;markerLayer=null;state('unavailable','地图暂时未能展开，足迹索引仍可浏览。');}
-    if(country)country.addEventListener('change',function(){clearTimeout(searchTimer);render(true);});if(year)year.addEventListener('change',function(){clearTimeout(searchTimer);render(true);});if(search){search.addEventListener('input',function(){clearTimeout(searchTimer);searchTimer=setTimeout(function(){render(false);},120);});search.addEventListener('keydown',function(e){if(e.key==='Escape'){search.value='';clearTimeout(searchTimer);render(true);}});}
+    prepareIndex();
+    if(country)country.addEventListener('change',function(){clearTimeout(searchTimer);render(true);});if(year)year.addEventListener('change',function(){clearTimeout(searchTimer);render(true);});if(search){search.addEventListener('input',function(){clearTimeout(searchTimer);searchTimer=setTimeout(function(){setIndex(!!search.value.trim(),true);render(false);},120);});search.addEventListener('keydown',function(e){if(e.key==='Escape'){search.value='';clearTimeout(searchTimer);setIndex(false,true);render(true);}});}
     if(reset)reset.addEventListener('click',function(){setActive('',false);if(map)map.closePopup();fit(true);});if(detail)detail.addEventListener('click',function(){setDetail(!detailed);});if(retry)retry.addEventListener('click',function(){setDetail(true);});if(browse)browse.addEventListener('click',function(){wrapper.dataset.view='list';});
-    var size='';function resize(){if(resizeFrame)cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(function(){var next=node.clientWidth+'x'+node.clientHeight;if(map&&next!==size){size=next;map.invalidateSize({pan:false});}});}if(map&&window.ResizeObserver)new ResizeObserver(resize).observe(node);else window.addEventListener('resize',resize,{passive:true});
-    render(true);resize();function openLinked(){var match=/^#place-(\d+)$/.exec(location.hash),point=match&&byId.get(match[1]);if(point)selectPoint(point);}window.addEventListener('hashchange',openLinked);openLinked();
-    window.addEventListener('pagehide',function(){epoch++;clearTimeout(searchTimer);clearTimeout(tileTimer);cancelAnimationFrame(resizeFrame);cancelAnimationFrame(boundaryFrame);});
+    var size='';function resize(){if(resizeFrame)cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(function(){var next=node.clientWidth+'x'+node.clientHeight;if(map&&next!==size){size=next;map.invalidateSize({pan:true});}});}if(map&&window.ResizeObserver)new ResizeObserver(resize).observe(node);else window.addEventListener('resize',resize,{passive:true});
+    render(true);resize();if(countries)countryTimer=window.setTimeout(loadCountries,0);function openLinked(){var match=/^#place-(\d+)$/.exec(location.hash),point=match&&byId.get(match[1]);if(point)selectPoint(point);}window.addEventListener('hashchange',openLinked);openLinked();
+    window.addEventListener('pagehide',function(){mapAlive=false;epoch++;clearTimeout(indexTimer);clearTimeout(countryTimer);countryTimer=null;clearTimeout(searchTimer);clearTimeout(tileTimer);cancelAnimationFrame(resizeFrame);cancelAnimationFrame(boundaryFrame);});
+    window.addEventListener('pageshow',function(event){if(!event.persisted)return;mapAlive=true;if(countries&&countryIndex<atlas.length)loadCountries();syncMarkers(epoch);resize();scheduleCities();setIndex(!!(search&&search.value.trim()),true);});
   }
   function start(){document.querySelectorAll('.fntm-map-wrap').forEach(init);}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Publisher
  * Description: 写在这里，也分享给远方。
- * Version: 1.24.6
+ * Version: 1.34.3
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: issac
@@ -10,14 +10,16 @@
  * Text Domain: crolord-publisher
  */
 if (!defined('ABSPATH')) { exit; }
-define('CROLORD_PUBLISHER_VERSION', '1.24.6');
+define('CROLORD_PUBLISHER_VERSION', '1.34.3');
 define('CROLORD_PUBLISHER_FILE', __FILE__);
-// Load transports only when a hook or an explicit operation needs the class.
-// Callback names remain registered normally, including REST, AJAX and WP-Cron.
+
 define('CROLORD_PUBLISHER_DB_VERSION', '1.24.5');
 spl_autoload_register(function ($class) {
     static $files = array(
         'crolord_publisher' => 'class-publisher.php',
+        'crolord_publisher_douyin' => 'class-douyin.php',
+        'crolord_publisher_douyin_admin' => 'class-douyin-admin.php',
+        'crolord_publisher_douyin_http' => 'class-douyin-http.php',
         'crolord_publisher_admin' => 'class-admin.php',
         'crolord_publisher_automatic' => 'class-automatic.php',
         'crolord_publisher_buffer' => 'class-buffer.php',
@@ -28,10 +30,17 @@ spl_autoload_register(function ($class) {
         'crolord_publisher_oauth' => 'class-oauth.php',
         'crolord_publisher_platforms' => 'class-platforms.php',
         'crolord_publisher_poetic_slug' => 'class-poetic-slug.php',
+        'crolord_publisher_english_links' => 'class-english-links.php',
         'crolord_publisher_preparation' => 'class-preparation.php',
         'crolord_publisher_share_metadata' => 'class-share-metadata.php',
         'crolord_publisher_store' => 'class-store.php',
         'crolord_publisher_wechat_history' => 'class-wechat-history.php',
+        'crolord_publisher_moments_service' => 'class-moments-service.php',
+        'crolord_publisher_moments_store' => 'class-moments-store.php',
+        'crolord_publisher_moments_admin' => 'class-moments-admin.php',
+        'crolord_publisher_native_wechat_moments_adapter' => 'class-native-wechat-moments-adapter.php',
+        'crolord_publisher_wechat_moments_adapter' => 'class-wechat-moments-adapter.php',
+        'crolord_publisher_wechat_moments_error' => 'class-wechat-moments-adapter.php',
         'crolord_publisher_weibo' => 'class-weibo.php',
         'crolord_publisher_weibo_admin' => 'class-weibo-admin.php',
         'crolord_publisher_weibo_api' => 'class-weibo-api.php',
@@ -54,3 +63,4 @@ spl_autoload_register(function ($class) {
 register_activation_hook(__FILE__, array('Crolord_Publisher', 'install'));
 register_deactivation_hook(__FILE__, function () { wp_unschedule_hook('crolord_publisher_slug'); wp_unschedule_hook('crolord_publisher_prepare'); wp_clear_scheduled_hook('crolord_publisher_tick'); wp_unschedule_hook('crolord_publisher_due'); wp_unschedule_hook('crolord_publisher_xhs_resume'); wp_clear_scheduled_hook('crolord_publisher_duoplus_tick'); wp_clear_scheduled_hook('crolord_publisher_duoplus_watchdog'); });
 add_action('plugins_loaded', array('Crolord_Publisher', 'boot'));
+register_deactivation_hook(__FILE__, function () { wp_clear_scheduled_hook('crolord_publisher_moments_tick'); });

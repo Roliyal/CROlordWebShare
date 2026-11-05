@@ -1,5 +1,5 @@
 <?php
-/** Cache real OSM city geometry in background; never geocode during a page render. */
+ 
 if (!defined('ABSPATH')) exit;
 function fntm_city_geometry($geometry) {
     if (!is_array($geometry) || !in_array($geometry['type']??'',array('Polygon','MultiPolygon'),true) || !is_array($geometry['coordinates']??null)) return null;
@@ -16,7 +16,7 @@ function fntm_city_geometry($geometry) {
     return $clean?array('type'=>$geometry['type'],'coordinates'=>$geometry['type']==='Polygon'?$clean[0]:$clean):null;
 }
 function fntm_queue_city_boundaries() {
-    if(!current_user_can('manage_options')||!true||wp_doing_ajax()||get_option('fntm_city_queue_152'))return;
+    if(!current_user_can('manage_options')||wp_doing_ajax()||get_option('fntm_city_queue_152'))return;
     $ids=get_posts(array('post_type'=>'fntm_place','post_status'=>'publish','numberposts'=>500,'fields'=>'ids'));
     foreach($ids as $id)fntm_queue_city_boundary($id);
     update_option('fntm_city_queue_152',1,false);
@@ -31,13 +31,12 @@ function fntm_queue_city_boundary($id) {
 }
 add_action('save_post_fntm_place',function($id){if(!wp_is_post_revision($id)&&current_user_can('edit_post',$id))fntm_queue_city_boundary($id);},50);
 function fntm_fetch_city_boundary($id) {
-    if(!true)return;
     if(get_post_status($id)!=='publish'||get_post_field('post_password',$id)!=='')return;
     $lat=get_post_meta($id,'_fntm_lat',true);$lng=get_post_meta($id,'_fntm_lng',true);
     if(!is_numeric($lat)||!is_numeric($lng)||abs((float)$lat)>90||abs((float)$lng)>180)return;
     $lock='fntm_city_geocoder_lock';$until=get_option($lock);if(is_numeric($until)&&(int)$until<time())delete_option($lock);
     if(!add_option($lock,time()+20,'',false)){if(!wp_next_scheduled('fntm_fetch_city_boundary',array((int)$id)))wp_schedule_single_event(time()+25,'fntm_fetch_city_boundary',array((int)$id));return;}
-    // Keep the lease after this request: the next queued lookup cannot exceed 1 req/s.
+    
     $base=defined('CROLORD_MAP_GEOCODER_URL')?CROLORD_MAP_GEOCODER_URL:'https://nominatim.openstreetmap.org/reverse';
     $url=add_query_arg(array('lat'=>(float)$lat,'lon'=>(float)$lng,'format'=>'jsonv2','zoom'=>10,'layer'=>'address','polygon_geojson'=>1,'polygon_threshold'=>0.005),$base);
     if(strpos($url,'https://')!==0)return;

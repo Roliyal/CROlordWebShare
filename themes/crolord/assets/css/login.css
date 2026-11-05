@@ -1,0 +1,57 @@
+body.login {
+  --wp-admin-theme-color: #30302e;
+  --wp-admin-theme-color--rgb: 48,48,46;
+  box-sizing: border-box;
+  min-height: 100vh;
+  background: #fafaf8;
+  color: #30302e;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body.login * { box-sizing: border-box; }
+.login #login { width: min(384px, 100%); padding: 64px 24px 24px; }
+.login h1 a { width: 35px; height: 35px; margin: 0 auto 32px; background-size: contain; background-position: center; }
+.login form { margin-top: 0; padding: 30px 26px 28px; border: 1px solid #e6e6e0; border-radius: 16px; background: #fff; box-shadow: 0 8px 30px #24242403; }
+.login label { color: #53534e; font-size: 13px; }
+.login form .input,
+.login input[type="text"],
+.login input[type="password"] { margin: 9px 0 22px; padding: 10px 12px; min-height: 46px; border: 1px solid #d8d8d1; border-radius: 8px; background: #fff; color: #242424; font-size: 17px; line-height: 1.4; box-shadow: none; }
+.login input:focus { border-color: #82827b; box-shadow: 0 0 0 3px #82827b14; outline: none; }
+.login .button.wp-hide-pw { height: 46px; color: #777771; right: 2px; }
+.login .button.wp-hide-pw:focus { background: transparent; border: 0; box-shadow: none; outline: 2px solid #85857e; }
+.login .forgetmenot { margin: 5px 0 20px; }
+.login .forgetmenot label { font-size: 12px; color: #76766e; }
+.login input[type="checkbox"] { border-color: #aaa99f; accent-color: #30302e; }
+.login input[type="checkbox"]:checked:before { filter: grayscale(1); }
+.login .submit { clear: both; }
+.login .button-primary,
+.login .button-primary:hover,
+.login .button-primary:focus { width: 100%; min-height: 44px; padding: 7px 16px; border: 1px solid #30302e; border-radius: 8px; background: #30302e; color: #fff; font-size: 14px; line-height: 1.6; text-shadow: none; box-shadow: none; }
+.login a,
+.login a:hover,
+.login a:focus { color: #66665f; text-decoration: none !important; }
+.login a:focus-visible,
+.login button:focus-visible,
+.login .button-primary:focus-visible { outline: 2px solid #888880; outline-offset: 4px; }
+.login #nav,
+.login #backtoblog { padding: 0; margin: 22px 0 0; text-align: center; font-size: 12px; line-height: 1.7; }
+.login #backtoblog { margin-top: 12px; }
+.login .privacy-policy-page-link { margin: 24px 0 0; }
+.login .message,
+.login #login_error,
+.login .success { margin: 0 0 20px; padding: 14px 16px; border-radius: 8px; box-shadow: none; background: #fff; line-height: 1.7; }
+.login .message { border-left-color: #8e8e86; }
+.login .language-switcher { max-width: 384px; margin: 0 auto; padding: 0 24px 24px; }
+.login .language-switcher select { max-width: calc(100% - 70px); border-color: #d8d8d1; border-radius: 6px; background-color: #fff; color: #66665f; }
+.login .language-switcher .button { border-color: #d8d8d1; background: #fff; color: #555550; border-radius: 6px; }
+.login ::selection { background: #e6e6e9; color: #1d1d1f; text-decoration: none; }
+@media (min-width: 960px) {
+  body.login { padding-left: 48%; }
+  body.login:before { content: ""; position: fixed; inset: 24px auto 24px 24px; width: calc(48% - 48px); border-radius: 22px; background: #e4e3dd url("../photos/coast-dawn-768.webp") center / cover no-repeat; pointer-events: none; user-select: none; }
+  .login #login { padding-top: clamp(72px, 14vh, 170px); width: 400px; }
+}
+@media (max-width: 479px) {
+  body.login { background: #fff; }
+  .login #login { padding-top: 48px; }
+  .login form { padding: 26px 22px; box-shadow: none; }
+}

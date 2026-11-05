@@ -5,7 +5,9 @@
     const qs = selector => root.querySelector(selector);
     const notice = text => { let el = qs('.cp-notice'); if (!el) { el = element('p', '', 'cp-notice'); el.setAttribute('role', 'status'); root.insertBefore(el, qs('.cp-status')); } el.textContent = text; };
     const request = async data => {
-        const response = await fetch(CrolordPublisher.ajax, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({nonce: CrolordPublisher.nonce, ...data}) });
+        const body=new URLSearchParams({nonce: CrolordPublisher.nonce, ...data});
+        if(Object.hasOwn(data,'code'))delete data.code;
+        let response;try{response=await fetch(CrolordPublisher.ajax, { method: 'POST', credentials: 'same-origin', body });}finally{body.delete('code');}
         let result; try { result = await response.json(); } catch { throw new Error('后台返回了非预期页面，请刷新登录状态并检查安全插件拦截。'); }
         if (!result.success) throw new Error(result.data?.message || '请求失败，请刷新后台后重试。');
         return result.data;
@@ -18,6 +20,21 @@
         return data;
     }
     const runningJobs = new Set();
+    function publicationControls(job) {
+        const panel=job?.querySelector('.cp-publication-mfa');if(!panel)return;
+        const busy=runningJobs.has(job.dataset.job),code=panel.querySelector('.cp-publication-code');
+        const length=Number(code?.dataset.digits)===4?4:6,valid=new RegExp('^[0-9]{'+length+'}$').test(code?.value||'');
+        const retryAt=Number(panel.dataset.retryAt)||0;
+        const send=panel.querySelector('.cp-publication-send'),validate=panel.querySelector('.cp-publication-validate');
+        if(send)send.disabled=busy||panel.dataset.canSend!=='1'||Date.now()<retryAt*1000;
+        if(validate)validate.disabled=busy||panel.dataset.canValidate!=='1'||!valid;
+        if(code)code.disabled=busy||panel.dataset.canValidate!=='1';
+    }
+    const publicationJobs=()=>root.querySelectorAll('.cp-job[data-platform="douyin"]');
+    publicationJobs().forEach(publicationControls);
+    root.addEventListener('input',event=>{if(event.target.closest('.cp-publication-mfa'))publicationControls(event.target.closest('.cp-job'));});
+    const publicationClock=setInterval(()=>publicationJobs().forEach(publicationControls),1000);
+    window.addEventListener('pagehide',()=>{clearInterval(publicationClock);root.querySelectorAll('.cp-publication-code').forEach(input=>{input.value='';});});
     function autoOpenVerification(navigate = url => window.location.assign(url)) {
         if (root.dataset.post !== '0' || document.hidden || root.contains(document.activeElement)) return false;
         const link = qs('.cp-xhs-verify[data-verify-attempt]');
@@ -125,6 +142,7 @@
         if(!root.classList.contains('cp-auto-workspace'))return;
         const editor=window.wp?.data?.dispatch('core/editor');if(!editor?.editPost)return;
         const encoded=new URLSearchParams(selectionData()).toString();
+        if(window.wp?.data?.select('core/editor')?.getEditedPostAttribute('meta')?._crolord_publisher_editor_fields===encoded)return;
         editor.editPost({meta:{_crolord_publisher_editor_fields:encoded}});
     }
     root.addEventListener('input',event=>{if(event.target.name?.startsWith('cp_'))syncEditorFields();});
@@ -139,7 +157,7 @@
             const panel = qs('.cp-picks[data-platform="' + event.target.value + '"]'); if (panel) panel.hidden = !event.target.checked;
         }
         syncEditorFields();
-        if (['cp_xhs_format','cp_x_presentation','cp_share_layout','cp_media_mode','cp_sync_enabled','cp_weibo_format','cp_platforms[]'].includes(event.target.name)) { syncWeibo(); if(!qs('.cp-previews')?.hidden) preview(); }
+        if (['cp_douyin_format','cp_xhs_format','cp_x_presentation','cp_share_layout','cp_media_mode','cp_sync_enabled','cp_weibo_format','cp_platforms[]'].includes(event.target.name)) { syncWeibo(); if(!qs('.cp-previews')?.hidden) preview(); }
     });
     function title() {
         let text = qs('[name="cp_title"]')?.value.trim();
@@ -158,7 +176,7 @@
             notice('正在读取文章内容…');const info=await request(data);if(gen!==previewGeneration)return;
             const host=qs('.cp-previews');host.replaceChildren();
             const platforms=Array.from(root.querySelectorAll('[name="cp_platforms[]"]:checked'),el=>el.value);
-            const names={weibo:'微博',x:'X',xiaohongshu:'小红书'};
+            const names={weibo:'微博',x:'X',xiaohongshu:'小红书',douyin:'抖音'};
             for(const platform of platforms){
                 const card=element('section','','cp-preview '+platform);card.append(element('h3',names[platform]));
                 const body=element('div','','cp-preview-body');
@@ -170,12 +188,17 @@
                     card.append(element('p','主帖网页卡片 · 使用文章封面','cp-delivery-note'));
                     const time=qs('[name="cp_schedule"]')?.value;card.append(element('p',time?'分享时间：'+time.replace('T',' ')+' · '+CrolordPublisher.timezone:'跟随文章公开时间','cp-preview-time'));card.append(body,element('p','卡片示意；实际图片、标题与链接样式由平台抓取决定。','cp-card-note'));host.append(card);continue;
                 }
-                if(platform==='xiaohongshu'){
+                if(platform==='douyin'){
+                    body.append(element('strong',info.douyin?.title||info.title));
+                    if(info.douyin?.body)body.append(element('p',info.douyin.body,'cp-xhs-preview-text'));
+                    if(info.douyin?.problem)body.append(element('p',info.douyin.problem,'cp-error'));
+                }else if(platform==='xiaohongshu'){
                     body.append(element('strong',info.xhs?.title||qs('[name="cp_xhs_title"]')?.value.trim()||info.title,'cp-xhs-preview-title'));
                     if(info.xhs?.body)body.append(element('p',info.xhs.body,'cp-xhs-preview-text'));
-                }else body.append(element('p',info.title+'\n\n'+info.url,'cp-preview-title'));
-                const video=info.share_layout==='album'&&((platform==='weibo'&&qs('[name="cp_weibo_format"]')?.value==='video')||(platform==='xiaohongshu'&&qs('[name="cp_xhs_format"]')?.value==='video'));
-                if(video){const selected=qs(platform==='xiaohongshu'?'.cp-xhs-video-preview video':'.cp-weibo-video-preview video');if(selected){const copy=selected.cloneNode(true);copy.preload='none';body.append(copy);}else body.append(element('p','请选择单个 MP4。','cp-error'));if(platform==='xiaohongshu'){const cover=qs('.cp-xhs-cover-preview img');if(cover)body.append(cover.cloneNode(true));else body.append(element('p','请选择视频封面。','cp-error'));}}
+                }
+                else body.append(element('p',info.title+'\n\n'+info.url,'cp-preview-title'));
+                const video=info.share_layout==='album'&&((platform==='weibo'&&qs('[name="cp_weibo_format"]')?.value==='video')||(platform==='xiaohongshu'&&qs('[name="cp_xhs_format"]')?.value==='video')||(platform==='douyin'&&qs('[name="cp_douyin_format"]')?.value==='video'));
+                if(video){const selected=qs(platform==='douyin'?'.cp-douyin-video-preview video':platform==='xiaohongshu'?'.cp-xhs-video-preview video':'.cp-weibo-video-preview video');if(selected){const copy=selected.cloneNode(true);copy.preload='none';body.append(copy);}else body.append(element('p','请选择单个 MP4。','cp-error'));if(platform==='xiaohongshu'||platform==='douyin'){const cover=qs(platform==='douyin'?'.cp-douyin-cover-preview img':'.cp-xhs-cover-preview img');if(cover)body.append(cover.cloneNode(true));else body.append(element('p','请选择视频封面。','cp-error'));}}
                 const images=video?[]:(info.platform_images[platform]||[]),grid=element('div','','cp-preview-grid');if(platform==='x')grid.classList.add('cp-x-grid');
                 const audit=info.audit||{};
                 card.append(element('p',(audit.source==='featured'?'无正文图片，使用特色图':audit.source==='manual'?'手动选图':'正文 '+(audit.occurrences||0)+' 处 · 不同图片 '+(audit.unique||0)+' 张 · 重复 '+(audit.duplicates||0)+' 处')+' · 本平台 '+images.length+' 张','cp-media-audit'));
@@ -194,14 +217,19 @@
         finally{if(button?.isConnected&&gen===previewGeneration)button.disabled=false;}
     }
     function syncWeibo(){
-        const layout='album',xCard=qs('[name="cp_x_presentation"]')?.value==='card',weibo=!!qs('[name="cp_platforms[]"][value="weibo"]')?.checked,xhs=!!qs('[name="cp_platforms[]"][value="xiaohongshu"]')?.checked,xhsVideo=xhs&&qs('[name="cp_xhs_format"]')?.value==='video',photos=weibo||!xCard||(xhs&&!xhsVideo);root.dataset.shareLayout=layout;
+        const layout='album',xCard=qs('[name="cp_x_presentation"]')?.value==='card',weibo=!!qs('[name="cp_platforms[]"][value="weibo"]')?.checked,video=weibo&&qs('[name="cp_weibo_format"]')?.value==='video',x=!!qs('[name="cp_platforms[]"][value="x"]')?.checked,xhs=!!qs('[name="cp_platforms[]"][value="xiaohongshu"]')?.checked,xhsVideo=xhs&&qs('[name="cp_xhs_format"]')?.value==='video',douyin=!!qs('[name="cp_platforms[]"][value="douyin"]')?.checked,dyVideo=douyin&&qs('[name="cp_douyin_format"]')?.value==='video',photos=(weibo&&!video)||(x&&!xCard)||(xhs&&!xhsVideo)||(douyin&&!dyVideo);root.dataset.shareLayout=layout;
+        const dyPanel=qs('.cp-douyin-editor');if(dyPanel)dyPanel.hidden=!douyin;const dyVp=qs('.cp-douyin-video');if(dyVp)dyVp.hidden=!dyVideo;
         const xhsPanel=qs('.cp-xhs-editor');if(xhsPanel)xhsPanel.hidden=!xhs;
         const xhsVideoPanel=qs('.cp-xhs-video');if(xhsVideoPanel)xhsVideoPanel.hidden=!xhsVideo;
         for(const name of ['cp_media_mode','cp_weibo_format']){const label=qs('[name="'+name+'"]')?.closest('label');if(label)label.hidden=name==='cp_media_mode'?!photos:!weibo;}
-        const video=weibo&&qs('[name="cp_weibo_format"]')?.value==='video',panel=qs('.cp-weibo-video');if(panel)panel.hidden=!video;
+        const panel=qs('.cp-weibo-video');if(panel)panel.hidden=!video;
         const manual=photos&&qs('[name="cp_media_mode"]')?.value==='manual',images=qs('.cp-manual-images');if(images)images.hidden=!manual;
-        for(const group of root.querySelectorAll('.cp-picks')){group.hidden=!qs('[name="cp_platforms[]"][value="'+group.dataset.platform+'"]')?.checked||(group.dataset.platform==='weibo'&&video)||(group.dataset.platform==='x'&&xCard)||(group.dataset.platform==='xiaohongshu'&&xhsVideo);}
+        for(const group of root.querySelectorAll('.cp-picks')){group.hidden=!qs('[name="cp_platforms[]"][value="'+group.dataset.platform+'"]')?.checked||(group.dataset.platform==='weibo'&&video)||(group.dataset.platform==='x'&&xCard)||(group.dataset.platform==='xiaohongshu'&&xhsVideo)||(group.dataset.platform==='douyin'&&dyVideo);}
     }
+    for(const kind of ['video','cover'])qs('.cp-douyin-'+kind+'-choose')?.addEventListener('click',()=>{
+        const picker=wp.media({title:kind==='video'?'选择抖音 MP4／MOV':'选择抖音视频封面',library:{type:kind==='video'?'video':'image'},multiple:false});
+        picker.on('select',()=>{const m=picker.state().get('selection').first().toJSON();qs('[name="cp_douyin_'+kind+'"]').value=m.id;const host=qs('.cp-douyin-'+kind+'-preview');host.replaceChildren();const el=element(kind==='video'?'video':'img');el.src=m.url;if(kind==='video'){el.controls=true;el.preload='none';}else el.alt=m.alt||'视频封面';host.append(el);syncEditorFields();if(!qs('.cp-previews')?.hidden)preview();});picker.open();
+    });
     for(const kind of ['video','cover'])qs('.cp-xhs-'+kind+'-choose')?.addEventListener('click',()=>{
         const picker=wp.media({title:kind==='video'?'选择小红书 MP4':'选择小红书视频封面',library:{type:kind==='video'?'video/mp4':['image/jpeg','image/png']},multiple:false});
         picker.on('select',()=>{const media=picker.state().get('selection').first().toJSON();qs('[name="cp_xhs_'+kind+'"]').value=media.id;const host=qs('.cp-xhs-'+kind+'-preview');host.replaceChildren();const el=element(kind==='video'?'video':'img');el.src=media.url;if(kind==='video'){el.controls=true;el.preload='none';}else el.alt=media.alt||'视频封面';host.append(el);syncEditorFields();if(!qs('.cp-previews')?.hidden)preview();});picker.open();
@@ -231,12 +259,23 @@
         const button = event.target.closest('.cp-action'); if (!button || button.disabled) return;
         const job = button.closest('.cp-job');
         const resolution = job?.dataset.platform === 'xiaohongshu' && button.closest('.cp-xhs-resolution');
+        const publication = job?.dataset.platform === 'douyin' && ['publication_methods','publication_sms_send','publication_sms_validate'].includes(button.dataset.operation);
         const operation = button.dataset.operation;
-        if (resolution && runningJobs.has(job.dataset.job)) return;
+        if ((resolution||publication) && runningJobs.has(job.dataset.job)) return;
         if (resolution) { runningJobs.add(job.dataset.job); resolutionControls(job); job.querySelector('.cp-client-error').textContent = ''; }
+        if(publication){runningJobs.add(job.dataset.job);publicationControls(job);}
         button.disabled = true;
         try {
             const data = {action: 'crolord_publisher_action', job: job.dataset.job, operation};
+            if(publication){
+                const panel=job.querySelector('.cp-publication-mfa');
+                if(operation==='publication_sms_send')data.way=panel?.querySelector('.cp-publication-way')?.value||'';
+                if(operation==='publication_sms_validate'){
+                    const code=panel?.querySelector('.cp-publication-code'),length=Number(code?.dataset.digits)===4?4:6;
+                    if(!new RegExp('^[0-9]{'+length+'}$').test(code?.value||''))throw new Error('请输入 '+length+' 位数字短信验证码。');
+                    data.code=code.value;code.value='';
+                }
+            }
             if (resolution) {
                 // The two outcomes are independent; an unpublished note never needs an ID.
                 if (operation === 'reset_unknown') {
@@ -253,12 +292,13 @@
             }
             const result = await request(data);
             if (result.text) { await navigator.clipboard.writeText(result.text); button.textContent = '已复制'; }
-            else await refresh(true);
+            else { await refresh(true); }
         } catch (error) {
             let message = job.querySelector('.cp-client-error'); if (!message) { message = element('p', '', 'cp-client-error cp-error'); message.setAttribute('role', 'alert'); job.append(message); } message.textContent = error.message;
         } finally {
+            if(publication){runningJobs.delete(job.dataset.job);if(job.isConnected){job.querySelectorAll('.cp-publication-code').forEach(input=>{input.value='';});if(operation==='publication_methods')button.disabled=false;publicationControls(job);}}
             if (resolution) { runningJobs.delete(job.dataset.job); root.querySelectorAll('.cp-job[data-platform="xiaohongshu"]').forEach(resolutionControls); }
-            else if (button.isConnected) button.disabled = false;
+            else if (!publication && button.isConnected) button.disabled = false;
         }
     });
     async function refresh(force = false) {
@@ -275,6 +315,7 @@
             // Preserve partially entered receipts and focused controls while polling.
             if (force || !statusHost.contains(document.activeElement)) statusHost.innerHTML = result.html;
             root.querySelectorAll('.cp-job[data-platform="xiaohongshu"]').forEach(resolutionControls);
+            publicationJobs().forEach(publicationControls);
             autoOpenVerification();
             const slugHost=qs('.cp-slug-host');if(slugHost&&result.slug)slugHost.innerHTML=result.slug.html;
             clearTimeout(timer); if (result.active) timer = setTimeout(refresh, result.scheduledOnly ? 30000 : 6000);

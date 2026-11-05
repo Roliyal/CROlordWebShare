@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Keepsakes
  * Description: 收藏日常，选择长久相伴之物。
- * Version: 1.2.8
+ * Version: 1.3.2
  * Author: issac
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -11,10 +11,11 @@
  * Update URI: https://github.com/Roliyal/CROlordWebShare
  */
 if (!defined('ABSPATH')) exit;
-define('CROLORD_KEEPSAKES_VERSION', '1.2.8');
+define('CROLORD_KEEPSAKES_VERSION', '1.3.2');
 
-require_once __DIR__.'/includes/public-catalog.php';
+require_once __DIR__.'/includes/product-links.php';
 require_once __DIR__.'/includes/presentation.php';
+require_once __DIR__.'/includes/access.php';
 
 function crks_settings() {
     $saved = get_option('crolord_keepsakes_settings', array());
@@ -58,7 +59,7 @@ function crks_session($create = false) {
 function crks_permission() { return crks_same_origin() ? true : new WP_Error('crolord_origin', '请从本站页面操作。', array('status' => 403)); }
 function crks_write_permission($request) {
     if (!crks_same_origin()) return new WP_Error('crolord_origin', '请从本站页面操作。', array('status' => 403));
-    $license=null;if(is_wp_error($license))return $license;
+    if (!crks_life_unlocked()) return new WP_Error('crks_life_locked', '请先输入口令，解锁生活器物。', array('status' => 403));
     $session = crks_session(); $token = $request->get_header('x-crolord-csrf');
     return $session && is_string($token) && hash_equals($session['csrf'], $token) ? true : new WP_Error('crolord_session', '本页连接已过期，请重新打开选购清单。', array('status' => 403));
 }

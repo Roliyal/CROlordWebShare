@@ -1,8 +1,8 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-/** An alarm in the existing Echoes service complements WP-Cron without busy browser polling. */
 final class Crolord_Publisher_Clock {
+    const HOOK = 'crolord_publisher_clock_sync';
     private static $dirty = false;
     public static function boot() {
         add_action('wp_ajax_crolord_publisher_clock', array(__CLASS__, 'callback'));
@@ -12,19 +12,29 @@ final class Crolord_Publisher_Clock {
         add_action('crolord_publisher_due', array(__CLASS__, 'changed'), 100, 0);
         add_action('crolord_publisher_slug', array(__CLASS__, 'changed'), 100, 0);
         add_action('crolord_publisher_prepare', array(__CLASS__, 'changed'), 100, 0);
-        add_action('shutdown', array(__CLASS__, 'sync'), 100);
+        add_action('shutdown', array(__CLASS__, 'queue_sync'), 100);
+        add_action(self::HOOK, array(__CLASS__, 'background_sync'));
         add_action('admin_init', function () {
             if (current_user_can('manage_options') && !wp_doing_ajax() && !get_transient('crolord_publisher_clock_sync')) { self::changed(); }
         });
     }
     public static function changed() { self::$dirty = true; }
+    public static function queue_sync() {
+        if (!self::$dirty || !class_exists('Crolord_Echoes_Account')) return;
+        if (wp_doing_cron()) { self::sync(); return; }
+        if (!wp_next_scheduled(self::HOOK) && !wp_schedule_single_event(time(), self::HOOK)) return;
+        self::$dirty = false;
+        set_transient('crolord_publisher_clock_sync', 1, 30);
+        if (!(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON) && !(defined('ALTERNATE_WP_CRON') && ALTERNATE_WP_CRON)) spawn_cron();
+    }
+    public static function background_sync() { self::changed(); self::sync(); }
     private static function key() { return hash_hmac('sha256', 'publisher-clock-v1|' . home_url('/'), wp_salt('nonce')); }
     public static function next_due() {
         global $wpdb;
         $next = array(); $table = Crolord_Publisher_Store::table();
-        $value = $wpdb->get_var("SELECT MIN(available) FROM $table WHERE runner='php' AND platform<>'wechat' AND state IN ('queued','scheduled','external_pending')");
+        $value = $wpdb->get_var("SELECT MIN(available) FROM $table WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state IN ('queued','scheduled','external_pending')");
         if ($value !== null) { $next[] = max(time(), (int) $value); }
-        $stale = $wpdb->get_var("SELECT MIN(touched) FROM $table WHERE runner='php' AND platform<>'wechat' AND state IN ('running','publishing')");
+        $stale = $wpdb->get_var("SELECT MIN(touched) FROM $table WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state IN ('running','publishing')");
         if ($stale !== null) { $next[] = max(time(), (int) $stale + 301); }
         $future = $wpdb->get_var("SELECT MIN(post_date_gmt) FROM $wpdb->posts WHERE post_type='post' AND post_status='future'");
         if ($future) { $next[] = max(time(), (int) strtotime($future . ' UTC')); }
@@ -46,6 +56,13 @@ final class Crolord_Publisher_Clock {
         if (!is_wp_error($result)) {
             update_option('crolord_publisher_clock', array_intersect_key($result, array_flip(array('enabled', 'next_due', 'last_ok', 'failures'))), false);
             set_transient('crolord_publisher_clock_sync', 1, 300);
+            delete_transient('crolord_publisher_clock_failures');
+        } else {
+            $failures = min(5, 1 + (int) get_transient('crolord_publisher_clock_failures'));
+            $retry = min(900, 60 * (2 ** ($failures - 1)));
+            set_transient('crolord_publisher_clock_failures', $failures, HOUR_IN_SECONDS);
+            set_transient('crolord_publisher_clock_sync', 1, $retry);
+            if (!wp_next_scheduled(self::HOOK)) wp_schedule_single_event(time() + $retry, self::HOOK);
         }
     }
     public static function callback() {
@@ -68,7 +85,6 @@ final class Crolord_Publisher_Clock {
                 }
             }
         }
-        // Existing leases, account bindings and final-POST checkpoints remain authoritative.
         Crolord_Publisher::tick();
         $next = self::next_due();
         update_option('crolord_publisher_clock', array('enabled' => true, 'next_due' => $next, 'last_ok' => time(), 'failures' => 0), false);

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Echoes
  * Description: 让思绪展开，让灵感有所回应。
- * Version: 1.17.3
+ * Version: 1.18.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: issac
@@ -12,7 +12,6 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-// New package identity, same data keys. Avoid loading both generations together.
 $crolord_legacy_plugin = 'fieldnotes-chatgpt/fieldnotes-chatgpt.php';
 $crolord_legacy_active = in_array($crolord_legacy_plugin, (array) get_option('active_plugins', array()), true);
 if (is_multisite()) $crolord_legacy_active = $crolord_legacy_active || isset(((array) get_site_option('active_sitewide_plugins', array()))[$crolord_legacy_plugin]);
@@ -21,13 +20,13 @@ if ($crolord_legacy_active) {
     return;
 }
 
-define('FIELDNOTES_CHATGPT_VERSION', '1.17.3');
+define('FIELDNOTES_CHATGPT_VERSION', '1.18.1');
 define('FIELDNOTES_CHATGPT_FILE', __FILE__);
 define('FIELDNOTES_CHATGPT_DIR', plugin_dir_path(__FILE__));
 define('FIELDNOTES_CHATGPT_URL', plugin_dir_url(__FILE__));
 
-
 require_once FIELDNOTES_CHATGPT_DIR . 'includes/class-crolord-echoes-account.php';
+require_once FIELDNOTES_CHATGPT_DIR . 'includes/class-crolord-echoes-bailian.php';
 require_once FIELDNOTES_CHATGPT_DIR . 'includes/class-fieldnotes-chatgpt.php';
 Fieldnotes_ChatGPT::instance();
 

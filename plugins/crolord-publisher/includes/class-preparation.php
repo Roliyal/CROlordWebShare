@@ -13,14 +13,16 @@ final class Crolord_Publisher_Preparation {
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . Crolord_Publisher_Store::table() . ' WHERE post_id=%d AND platform=%s LIMIT 1', $post_id, $platform), ARRAY_A);
     }
     public static function reserve($post_id, $platform, $selection) {
-        if (!in_array($platform, array('weibo', 'x', 'xiaohongshu'), true)) { throw new RuntimeException('同步平台无效，未建立任务。'); }
+        if (!in_array($platform, array('weibo', 'x', 'xiaohongshu', 'douyin'), true)) { throw new RuntimeException('同步平台无效，未建立任务。'); }
         global $wpdb;
         $p = array('preparation' => 1, 'format' => 9, 'requested_by' => (int) $selection['requested_by'], 'title' => $selection['title'] ?: wp_strip_all_tags(get_the_title($post_id)), 'url' => '', 'images' => array(), 'not_before' => (int) ($selection['not_before'] ?? 0));
+        if($platform==='douyin'){$p['douyin_protocol']=Crolord_Publisher_Douyin::PROTOCOL;}
         $sql = 'INSERT IGNORE INTO ' . Crolord_Publisher_Store::table() . " (post_id,platform,runner,state,payload,progress,remote_ids,error_text,touched,available) VALUES (%d,%s,'php','preparing',%s,'{}','[]','正在准备文章链接与媒体。',%d,%d)";
         $created = $wpdb->query($wpdb->prepare($sql, $post_id, $platform, wp_json_encode($p), time(), time()));
         if ($created === false) { throw new RuntimeException('无法建立发布准备任务，请检查发布数据表与数据库写入权限。'); }
         $job = self::find($post_id, $platform);
         if (!$job) { throw new RuntimeException('发布准备任务未能回读，未向平台提交。'); }
+        if($platform==='douyin'&&(json_decode($job['payload'],true)['douyin_protocol']??'')!==Crolord_Publisher_Douyin::PROTOCOL){throw new RuntimeException('本篇有旧版抖音记录，保留原任务，不自动重发。');}
         return array('job' => $job, 'created' => $created === 1);
     }
     private static function write($job, $values) {
@@ -38,7 +40,7 @@ final class Crolord_Publisher_Preparation {
         $valid = Crolord_Publisher_Platforms::validate($job['platform'], $p);
         $at = max(time(), (int) ($p['not_before'] ?? 0));
         $state = is_wp_error($valid) ? 'failed' : ($at > time() ? 'scheduled' : Crolord_Publisher::waiting_state($job['platform'], $p));
-        $values = array('state' => $state, 'runner' => 'php', 'payload' => wp_json_encode($p), 'available' => is_wp_error($valid) ? time() : $at, 'error_text' => is_wp_error($valid) ? $valid->get_error_message() : '');
+        $values = array('state' => $state, 'runner' => Crolord_Publisher::runner($job['platform'], $p), 'payload' => wp_json_encode($p), 'available' => is_wp_error($valid) ? time() : $at, 'error_text' => is_wp_error($valid) ? $valid->get_error_message() : '');
         return self::write($job, $values) ? (int) $job['id'] : 0;
     }
     public static function notes($post_id, $message, $waiting = false) {

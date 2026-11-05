@@ -1,33 +1,7 @@
 <?php
 if (!defined('ABSPATH')) exit;
+require_once __DIR__ . '/product-links.php';
 
-function crks_short($value,$length) {
-    if(function_exists('mb_substr'))return mb_substr((string)$value,0,$length);
-    return preg_match('/^.{0,'.(int)$length.'}/us',(string)$value,$m)?$m[0]:'';
-}
-function crks_jd_sku($value) {
-    if (!is_scalar($value)) return '';
-    return preg_match('/^[1-9][0-9]{4,17}$/D', (string)$value) ? (string)$value : '';
-}
-function crks_jd_item_url($sku, $source_url = '') {
-    if (!crks_jd_sku($sku)) return '';
-    $host = strtolower((string) wp_parse_url($source_url, PHP_URL_HOST));
-    $health = in_array($host, array('item.jingdonghealth.cn', 'mitem.jingdonghealth.cn'), true);
-    return 'https://' . ($health ? 'item.jingdonghealth.cn' : 'item.jd.com') . '/' . $sku . '.html';
-}
-function crks_jd_sku_from_url($url) {
-    if (!is_string($url)) return '';
-    $p = wp_parse_url(trim($url));
-    $hosts = array('item.jd.com', 'item.m.jd.com', 'item.jingdonghealth.cn', 'mitem.jingdonghealth.cn');
-    if (!is_array($p) || !in_array(strtolower($p['scheme'] ?? ''), array('http', 'https'), true) || !in_array(strtolower($p['host'] ?? ''), $hosts, true) || isset($p['user']) || isset($p['pass']) || isset($p['port'])) return '';
-    return preg_match('~^/(?:product/)?([1-9][0-9]{4,17})\.html$~D', $p['path'] ?? '', $m) ? $m[1] : '';
-}
-function crks_jd_product_link($url) { return crks_jd_item_url(crks_jd_sku_from_url($url), is_string($url) ? $url : ''); }
-function crks_public_cache_key($product) {
-    $sku = crks_jd_sku($product['sku'] ?? '');
-    $url = crks_jd_item_url($sku, is_string($product['url'] ?? null) ? $product['url'] : '');
-    return 'crks_public_v4_' . (strpos($url, 'https://item.jingdonghealth.cn/') === 0 ? 'health_' : 'jd_') . $sku;
-}
 function crks_json_fragment($text, $offset) {
     $stack=array();$quote=false;$escaped=false;$size=strlen($text);
     for($i=$offset;$i<$size && $i-$offset<=1500000;$i++){
@@ -99,7 +73,7 @@ function crks_public_parse($html,$sku,$url) {
     foreach($variants as &$variant)$variant['url']=crks_jd_item_url($variant['sku'],$url);unset($variant);
     return array('variants'=>array_values($variants),'source'=>'jd_public','source_url'=>$url,'fetched_at'=>time(),'supports_cart'=>false,'message'=>'规格来自京东公开商品资料，以京东页面为准。');
 }
-/** Only follow a public product redirect to the same SKU on an explicit host. */
+ 
 function crks_public_fetch($url, $sku, $deadline) {
     $visited = array();
     for ($hop = 0; $hop < 3; $hop++) {
@@ -123,7 +97,7 @@ function crks_public_fetch($url, $sku, $deadline) {
     }
     return new WP_Error('crks_public_login', '暂时无法读取公开规格，可到京东商品页继续选择。');
 }
-function crks_public_catalog($product, $refresh = false) {
+function crks_public_catalog_fetch($product, $refresh = false) {
     $sku = crks_jd_sku($product['sku'] ?? '');
     if (!$sku) return new WP_Error('crks_not_jd', '此条目不是可核验的京东商品链接。');
     $source = crks_jd_product_link($product['url'] ?? '');

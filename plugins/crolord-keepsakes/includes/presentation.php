@@ -63,7 +63,7 @@ add_action('admin_enqueue_scripts','crks_admin_assets');
 function crks_preview_permission($request) {
     if(!crks_same_origin())return new WP_Error('crks_preview_origin','请从本站后台操作。',array('status'=>403));$id=$request->get_param('post_id');$nonce=$request->get_header('x-wp-nonce');
     if(!is_scalar($id)||!ctype_digit((string)$id)||!current_user_can('edit_post',(int)$id)||!is_string($nonce)||!wp_verify_nonce($nonce,'wp_rest'))return new WP_Error('crks_preview_permission','请刷新物品编辑页后重试。',array('status'=>403));
-    $post=get_post((int)$id);if(!$post||$post->post_type!=='journal_fave')return new WP_Error('crks_preview_post','请选择收藏条目。',array('status'=>400));$license=null;return is_wp_error($license)?$license:true;
+    $post=get_post((int)$id);if(!$post||$post->post_type!=='journal_fave')return new WP_Error('crks_preview_post','请选择收藏条目。',array('status'=>400));return true;
 }
 function crks_preview($request) {
     if(!crks_limit('editor:'.get_current_user_id(),'preview',30))return crks_response(array('message'=>'读取较频繁，请稍等片刻。'),429);$url=crks_jd_product_link($request->get_param('url'));if(!$url)return crks_response(array('message'=>'请粘贴有效的京东商品详情链接。'),400);

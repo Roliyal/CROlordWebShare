@@ -60,14 +60,16 @@ final class Crolord_Publisher_Diagnostics {
             if(!Crolord_Publisher_Platforms::needs_images($selection)){$images=array();$warnings=0;$audit=array('source'=>'card','occurrences'=>0,'unique'=>0,'duplicates'=>0);}
             elseif($selection['media_mode']==='article'){$found=self::discover($post,Crolord_Publisher_Media::maximum($selection));$images=$found['images'];$warnings=$found['unsupported'];$audit=$found['audit'];}
             else{$images=array();$warnings=0;$audit=array('source'=>'manual','occurrences'=>count($selection['images']),'unique'=>count($selection['images']),'duplicates'=>0);foreach($selection['images']as$id){$images[]=array('id'=>$id,'url'=>wp_get_attachment_image_url($id,'thumbnail'),'alt'=>get_post_meta($id,'_wp_attachment_image_alt',true));}}
-            $limits=array('weibo'=>9,'x'=>4);if(in_array('xiaohongshu',$selection['platforms'],true)){$limits['xiaohongshu']=9;}
+            $limits=array('weibo'=>9,'x'=>4);if(in_array('xiaohongshu',$selection['platforms'],true)){$limits['xiaohongshu']=9;}if(in_array('douyin',$selection['platforms'],true)){$limits['douyin']=9;}
             $picks=array();foreach($limits as$key=>$max){$picks[$key]=Crolord_Publisher_Platforms::selected_images($images,$selection['media_mode']==='article'?null:($selection['platform_images'][$key]??array()),$max);}
-            $layouts=array();foreach(array_keys($limits)as$key){$layouts[$key]=Crolord_Publisher_Platforms::layout($selection,$key);if($layouts[$key]==='card'||($key==='xiaohongshu'&&($selection['xhs_format']??'')==='video')){$picks[$key]=array();}}
+            $layouts=array();foreach(array_keys($limits)as$key){$layouts[$key]=Crolord_Publisher_Platforms::layout($selection,$key);if($layouts[$key]==='card'||($key==='xiaohongshu'&&($selection['xhs_format']??'')==='video')||($key==='douyin'&&($selection['douyin_format']??'')==='video')){$picks[$key]=array();}}
             $result=array('title'=>$selection['title']?:wp_strip_all_tags($post->post_title),'url'=>get_permalink($post->ID),'site'=>wp_strip_all_tags(get_bloginfo('name')),'platform_images'=>$picks,'platform_layouts'=>$layouts,'warnings'=>$warnings,'audit'=>$audit,'share_layout'=>$selection['share_layout'],'card'=>in_array('card',$layouts,true)?Crolord_Publisher_Share_Metadata::build($post):null,'link_layout'=>'inline','slug_pending'=>!Crolord_Publisher_Poetic_Slug::ready($post->ID),'automatic'=>$selection['media_mode']==='article','enabled'=>!empty($selection['auto_sync']));
+            
             if(in_array('xiaohongshu',$selection['platforms'],true)){
                 $result['xhs']=Crolord_Publisher_XHS::compose($post,$selection,$result['title'],$result['url']);
                 foreach($result['platform_images']['xiaohongshu']as&$picture){$picture['url']=wp_get_attachment_image_url($picture['id'],'medium_large')?:$picture['url'];}unset($picture);
             }
+            if(in_array('douyin',$selection['platforms'],true)){$result['douyin']=array('title'=>($selection['douyin_title']??'')?:$result['title'],'body'=>Crolord_Publisher_Douyin::description($post,$selection,$result['url']),'problem'=>Crolord_Publisher_Douyin::secondary(Crolord_Publisher_Douyin::config())?Crolord_Publisher_Douyin::SECONDARY_MESSAGE:'');}
             wp_send_json_success($result);
         }catch(Throwable $e){wp_send_json_error(array('message'=>$e->getMessage()),400);}
     }
@@ -97,7 +99,10 @@ final class Crolord_Publisher_Diagnostics {
         if ($job['platform'] === 'wechat') { wp_send_json_error(array('message'=>Crolord_Publisher_Wechat_History::unavailable()->get_error_message()),410); }
         if(in_array($job['state'],array('succeeded','xhs_recorded','manual_ready','manual_recorded','cancelled'),true)){wp_send_json_success(array('state'=>$job['state'],'done'=>true,'message'=>'任务已结束，未再次发送。'));}
         if(!in_array($job['state'],array('queued','scheduled','external_pending'),true)||(int)$job['available']>time()){wp_send_json_error(array('message'=>'任务正在运行、尚未到时或需要先处理失败/待核对状态。'),409);}
+        
         Crolord_Publisher::tick((int)$job['id']);$fresh=Crolord_Publisher_Store::get($job['id']);
+        $payload = json_decode($fresh['payload'], true) ?: array();
+        
         wp_send_json_success(array('state'=>$fresh['state'],'done'=>$fresh['state']!=='queued','message'=>$fresh['error_text']?:($fresh['state']==='xhs_recorded'?'创作中心已收录同一篇笔记；完整详情尚未核验，未重新发表。':(Crolord_Publisher_Admin::states()[$fresh['state']]??$fresh['state']))));
     }
 }

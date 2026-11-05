@@ -55,5 +55,6 @@ final class Crolord_Publisher_Wechat_History {
     }
     public static function render() {
         echo '<section class="cp-wechat-status"><h2>微信朋友圈</h2><p>旧执行器与授权入口已移除。仅保留旧队列、记录和发布 ID，不会重新执行。</p><p class="description">历史任务与发布 ID 保留。旧任务仅供查看，不会恢复发表；不会把下载素材或接口接收误报成发布成功。</p></section>';
+        echo '<p><a class="button" href="' . esc_url(admin_url('tools.php?page=crolord-publisher-moments')) . '">打开独立朋友圈模块</a></p>';
     }
 }

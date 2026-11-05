@@ -1,5 +1,5 @@
 <?php
-/** Server-owned official managed login. Browser and shared visitors never receive tokens. */
+ 
 if (!defined('ABSPATH')) exit;
 final class Crolord_Echoes_Account {
     const CACHE='crolord_echoes_account_state';
@@ -17,6 +17,11 @@ final class Crolord_Echoes_Account {
         if(wp_remote_retrieve_response_code($response)!==200||!is_array($data))return new WP_Error('account_runtime',is_string($data['error']??null)?sanitize_text_field($data['error']):'账号服务未完成请求。');
         return $data;
     }
+    public static function snapshot() {
+        if (self::$local !== null) return self::$local;
+        $saved = get_transient(self::CACHE);
+        return is_array($saved) ? $saved : array('connected' => false, 'models' => array(), 'message' => '正在检查登录状态…');
+    }
     public static function state($force=false) {
         if(!$force && self::$local!==null)return self::$local;
         $saved=get_transient(self::CACHE);if(!$force && is_array($saved))return self::$local=$saved;
@@ -28,6 +33,10 @@ final class Crolord_Echoes_Account {
     }
     public static function ready($ready){
         if($ready)return true;
+        if(class_exists('Crolord_Echoes_Bailian')&&Crolord_Echoes_Bailian::configured()){
+            $path=defined('CROLORD_ECHOES_BRIDGE_KEY_FILE')?CROLORD_ECHOES_BRIDGE_KEY_FILE:'/var/lib/crolord-echoes/bridge.key';
+            return is_readable($path);
+        }
         if(!is_admin()&&!wp_doing_ajax()){
             $saved=get_transient(self::CACHE);if(is_array($saved))return !empty($saved['connected'])&&!empty($saved['models']);
             $path=defined('CROLORD_ECHOES_BRIDGE_KEY_FILE')?CROLORD_ECHOES_BRIDGE_KEY_FILE:'/var/lib/crolord-echoes/bridge.key';return is_readable($path);
@@ -58,7 +67,10 @@ final class Crolord_Echoes_Account {
     }
     public static function reply($fallback,$input,$context) {
         if(!is_wp_error($fallback))return $fallback;
-        $result=self::request('chat',array('messages'=>$input,'visitor'=>$context['visitor'],'request_id'=>$context['request_id'],'model'=>$context['model'],'instructions'=>$context['instructions'],'timeout'=>(int)$context['timeout']),min(135,max(25,(int)$context['timeout']+10)));
+        $payload=array_intersect_key($context,array_flip(array('visitor','request_id','model','effort','instructions','tools','mcp_servers','conversation_id','web_search','outputs_enabled','artifact_limit','artifact_days')));
+        $payload['messages']=$input;$payload['timeout']=(int)$context['timeout'];
+        $payload['bailian']=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration():array('enabled'=>false);
+        $result=self::request('chat',$payload,min(135,max(25,(int)$context['timeout']+10)));
         if(is_wp_error($result))delete_transient(self::CACHE);
         return $result;
     }
@@ -70,7 +82,8 @@ final class Crolord_Echoes_Account {
         if($operation==='discover'){
             $url=isset($_POST['url'])&&is_string($_POST['url'])?esc_url_raw(trim(wp_unslash($_POST['url']))):'';
             $token=isset($_POST['token'])&&is_string($_POST['token'])?trim(wp_unslash($_POST['token'])):'';
-            $id=isset($_POST['id'])&&is_string($_POST['id'])?sanitize_key(wp_unslash($_POST['id'])):'';
+            $id=isset($_POST['id'])&&is_string($_POST['id'])?wp_unslash($_POST['id']):'';
+            if(!preg_match('/^[a-zA-Z0-9_-]{1,40}$/D',$id))wp_send_json_error(array('message'=>'MCP 服务标识无效。'),400);
             if(strlen($token)>4096||preg_match('/[\r\n]/',$token))wp_send_json_error(array('message'=>'MCP 令牌格式无效。'),400);
             if($token==='')foreach(self::servers() as $server)if($server['id']===$id&&$server['url']===$url)$token=$server['token'];
             $result=self::request('discover',array('server'=>array('id'=>'probe','url'=>$url,'token'=>$token,'tools'=>array())),25);

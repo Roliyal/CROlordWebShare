@@ -1,14 +1,15 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 final class Crolord_Publisher_Platforms {
-    public static function names() { return array('wechat' => '微信朋友圈', 'weibo' => '微博', 'x' => 'X', 'xiaohongshu' => '小红书'); }
-    public static function selectable() { return array('weibo' => '微博', 'x' => 'X', 'xiaohongshu' => '小红书'); }
+    public static function names() { return array('wechat' => '微信朋友圈', 'weibo' => '微博', 'x' => 'X', 'xiaohongshu' => '小红书', 'douyin' => '抖音'); }
+    public static function selectable() { return array('weibo' => '微博', 'x' => 'X', 'xiaohongshu' => '小红书', 'douyin' => '抖音'); }
     public static function config($platform) {
         $all = get_option('crolord_publisher_accounts', array());
         return isset($all[$platform]) ? $all[$platform] : array();
     }
     public static function manual($platform, $payload) {
-        if ($platform === 'xiaohongshu') { return false; }
+        
+        if (in_array($platform, array('xiaohongshu','douyin'), true)) { return false; }
         if ($platform==='weibo'&&Crolord_Publisher_Weibo_Native::route($payload)) { return false; }
         if ($platform==='weibo'&&(Crolord_Publisher_Weibo::web($payload)||Crolord_Publisher_Weibo_API::route($payload)||Crolord_Publisher_Weibo_Browser::route($payload))) { return false; }
         return 'x' !== $platform || ($payload['x_route'] ?? '') === 'native';
@@ -23,6 +24,8 @@ final class Crolord_Publisher_Platforms {
         return $length;
     }
     public static function text($payload) {
+        
+        if(($payload['douyin_protocol']??'')===Crolord_Publisher_Douyin::PROTOCOL){return ($payload['douyin_title']??$payload['title']).(isset($payload['douyin_description'])?"\n\n".$payload['douyin_description']:'');}
         // A location note is never a native platform tag. Existing frozen jobs keep their caption.
         if ((int) ($payload['format'] ?? 0) < 3) { return $payload['title'] . (!empty($payload['location']) ? "\n📍 " . $payload['location'] : '') . "\n" . $payload['url']; }
         return $payload['title'] . "\n\n" . $payload['url'];
@@ -40,16 +43,15 @@ final class Crolord_Publisher_Platforms {
         return $layout==='platform'?'album':$layout;
     }
     public static function needs_images($selection) {
-        if(in_array('xiaohongshu',$selection['platforms']??array(),true)){
-            foreach($selection['platforms']as$platform){
-                if($platform==='xiaohongshu'&&($selection['xhs_format']??'images')!=='video'){return true;}
-                if($platform==='weibo'&&($selection['weibo_format']??'images')!=='video'){return true;}
-                if($platform==='x'&&!self::x_card_selection($selection)&&($selection['share_layout']??'')!=='card'){return true;}
-            }
-            return false;
+        $layout = $selection['share_layout'] ?? 'legacy';
+        foreach ($selection['platforms'] ?? array('weibo', 'x') as $platform) {
+            
+            if ($platform === 'douyin' && ($selection['douyin_format'] ?? 'images') !== 'video') { return true; }
+            if ($platform === 'xiaohongshu' && ($selection['xhs_format'] ?? 'images') !== 'video') { return true; }
+            if ($platform === 'weibo' && ($layout === 'platform' || ($layout !== 'card' && ($selection['weibo_format'] ?? 'images') !== 'video'))) { return true; }
+            if ($platform === 'x' && $layout !== 'card' && !self::x_card_selection($selection)) { return true; }
         }
-        $layout=$selection['share_layout']??'legacy';
-        return $layout!=='card'&&(!self::x_card_selection($selection)||in_array('weibo',$selection['platforms']??array('weibo','x'),true));
+        return false;
     }
     /** One ordered selection rule for preview and immutable platform snapshots. */
     public static function selected_images($images,$selected=null,$maximum=9) {
@@ -63,6 +65,9 @@ final class Crolord_Publisher_Platforms {
         return self::link_last($payload)?$payload['title']:self::text($payload);
     }
     public static function validate($platform, $payload) {
+        if (!isset(self::selectable()[$platform])) { return new WP_Error('platform_unavailable', '同步平台已停用或不存在。'); }
+        
+        if ($platform === 'douyin') { return Crolord_Publisher_Douyin::validate($payload); }
         if ($platform === 'xiaohongshu') { return Crolord_Publisher_XHS::validate($payload); }
         if ($platform === 'wechat') { return Crolord_Publisher_Wechat_History::unavailable(); }
         if ($platform === 'weibo'&&Crolord_Publisher_Weibo_Native::route($payload)) { return Crolord_Publisher_Weibo_Native::validate($payload); }

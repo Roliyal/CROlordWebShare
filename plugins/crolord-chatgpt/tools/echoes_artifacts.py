@@ -14,6 +14,7 @@ import urllib.parse
 import zipfile
 
 from echoes_files import identity, validate_image
+from echoes_names import naming_context, output_name, unique_name
 
 DEFAULT_LIMIT = 64 * 1048576
 MAX_LIMIT = 256 * 1048576
@@ -139,18 +140,20 @@ class ArtifactStore:
     def public(record):
         return {k: record[k] for k in ("id", "name", "mime", "kind", "size", "sha256", "expires", "source")}
 
-    def put(self, owner, request_id, name, data, mime="", limit=DEFAULT_LIMIT, days=7, source="mcp"):
+    def put(self, owner, request_id, name, data, mime="", limit=DEFAULT_LIMIT, days=7, source="mcp", context=""):
         identity(owner)
         if not isinstance(request_id, str) or not re.fullmatch(r"[a-f0-9]{32,64}", request_id):
             raise ValueError("文件不属于有效的对话请求。")
         limit = limits(limit)
         if not isinstance(data, bytes) or not 0 < len(data) <= limit:
             raise ValueError("返回文件为空或超过后台设置的大小上限。")
+        proposed_name = name
         name = clean_name(name)
         if "." not in name and mime in MIME_EXT:
             name += "." + MIME_EXT[mime]
-        _, mime, kind = output_type(data, name, mime)
+        extension, mime, kind = output_type(data, name, mime)
         digest = hashlib.sha256(data).hexdigest()
+        name = output_name(proposed_name, extension, kind, context, digest)
         with self.lock:
             self.cleanup()
             folder = self.folder(owner)
@@ -166,6 +169,7 @@ class ArtifactStore:
             for record in records:
                 if record.get("request") == request_id and record.get("sha256") == digest and record.get("expires", 0) > time.time():
                     return self.public(record)
+            name = unique_name(name, (record.get("name") for record in records))
             if sum(r.get("request") == request_id for r in records) >= MAX_FILES:
                 raise ValueError("本轮返回文件超过 12 份，请拆分请求。")
             if len(records) >= 128 or sum(r.get("size", 0) for r in records) + len(data) > 1073741824:
@@ -255,7 +259,7 @@ class ArtifactStore:
             raise ValueError("文件内容已变化，未上传。")
         return record, b"".join(chunks)
 
-    def native_image(self, owner, request_id, item, thread_id, work, codex_home, limit=DEFAULT_LIMIT, days=7):
+    def native_image(self, owner, request_id, item, thread_id, work, codex_home, limit=DEFAULT_LIMIT, days=7, context=""):
         """Only an actual completed image-generation item for this bound thread can import local bytes."""
         encoded = item.get("result")
         if isinstance(encoded, str) and encoded:
@@ -280,22 +284,27 @@ class ArtifactStore:
                 if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode) or os.fstat(stream.fileno()).st_size > limits(limit):
                     raise ValueError("生成图片无效或超过后台文件上限。")
                 data = stream.read(limits(limit) + 1)
-        return self.put(owner, request_id, "生成图片.png", data, "image/png", limit, days, "native")
+        hint = naming_context(item.get("revisedPrompt"), item.get("revised_prompt"), item.get("prompt"), item.get("description"), context)
+        name = output_name(item.get("filename", item.get("name", "")), "png", "image", hint, hashlib.sha256(data).hexdigest())
+        return self.put(owner, request_id, name, data, "image/png", limit, days, "native")
 
-    def mcp(self, owner, request_id, result, client, limit=DEFAULT_LIMIT, days=7):
+    def mcp(self, owner, request_id, result, client, limit=DEFAULT_LIMIT, days=7, context=""):
         artifacts, notices, seen = [], [], set()
+        context = naming_context(result.get("title"), result.get("description"), context)
 
-        def save(data, name, mime):
-            record = self.put(owner, request_id, name, data, mime, limit, days, "mcp")
+        def save(data, name, mime, hint):
+            record = self.put(owner, request_id, name, data, mime, limit, days, "mcp", hint)
             if not any(a["id"] == record["id"] for a in artifacts):
                 artifacts.append(record)
 
-        def consume(entry, default_name="返回文件", depth=0):
+        def consume(entry, default_name="returned-file", depth=0, parent_context=""):
             if not isinstance(entry, dict) or depth > 2 or len(artifacts) >= MAX_FILES:
                 return
             mime = entry.get("mimeType", entry.get("mime_type", ""))
             mime = mime if isinstance(mime, str) else ""
-            name = clean_name(entry.get("name", entry.get("filename", default_name)))
+            name = entry.get("name", entry.get("filename", default_name))
+            name = name if isinstance(name, str) else default_name
+            hint = naming_context(entry.get("title"), entry.get("description"), entry.get("revisedPrompt"), entry.get("prompt"), parent_context, context)
             encoded = entry.get("blob", entry.get("data", entry.get("base64", entry.get("b64_json"))))
             if isinstance(encoded, str) and encoded:
                 if len(encoded) > limits(limit) * 4 // 3 + 8:
@@ -309,20 +318,20 @@ class ArtifactStore:
                     data = base64.b64decode(encoded, validate=True)
                 except ValueError:
                     raise ValueError("工具返回的文件编码无效。") from None
-                save(data, name, mime)
+                save(data, name, mime, hint)
                 return
             if entry.get("type") == "resource" and isinstance(entry.get("resource"), dict):
-                consume(entry["resource"], name, depth + 1)
+                consume(entry["resource"], name, depth + 1, hint)
                 return
             if isinstance(entry.get("text"), str) and (mime in MIME_EXT or entry.get("uri")):
-                save(entry["text"].encode(), name, mime or "text/plain")
+                save(entry["text"].encode(), name, mime or "text/plain", hint)
                 return
             uri = entry.get("uri", entry.get("url", entry.get("download_url", entry.get("image_url"))))
             if not isinstance(uri, str) or len(uri) > 4000 or uri in seen or len(seen) >= 16 or any(ord(c) < 32 for c in uri):
                 return
             seen.add(uri)
             if uri.startswith("data:"):
-                consume({"data": uri, "name": name}, name, depth + 1)
+                consume({"data": uri, "name": name}, name, depth + 1, hint)
                 return
             parsed = urllib.parse.urlsplit(uri)
             inferred = Path(urllib.parse.unquote(parsed.path)).name
@@ -330,13 +339,13 @@ class ArtifactStore:
                 name = clean_name(inferred)
             if parsed.scheme == "https":
                 data, returned_mime = client.download(uri, limits(limit))
-                save(data, name, mime or returned_mime)
+                save(data, name, mime or returned_mime, hint)
             elif parsed.scheme in {"file", "resource", "mcp"}:
                 # This is a remote resources/read call; never open a tool-provided host path.
                 data = client.call("resources/read", {"uri": uri})
                 for resource in (data.get("contents") or [])[:MAX_FILES]:
                     if isinstance(resource, dict) and resource.get("uri", uri) == uri:
-                        consume(resource, name, depth + 1)
+                        consume(resource, name, depth + 1, hint)
 
         for content in (result.get("content") or [])[:32]:
             if not isinstance(content, dict):
@@ -350,13 +359,15 @@ class ArtifactStore:
                     except ValueError:
                         continue
                     if isinstance(structured, dict) and any(k in structured for k in ("mimeType", "mime_type", "filename", "blob", "b64_json", "files", "artifacts", "image_url")):
-                        consume_structured(structured, consume)
+                        hint = naming_context(structured.get("title"), structured.get("description"))
+                        consume_structured(structured, lambda entry: consume(entry, parent_context=hint))
             except (ValueError, OSError):
                 notices.append("工具返回的文件未能完整接收，请核对文件格式、大小和工具连接；未冒充交付成功。")
         structured = result.get("structuredContent")
         if isinstance(structured, dict):
             try:
-                consume_structured(structured, consume)
+                hint = naming_context(structured.get("title"), structured.get("description"))
+                consume_structured(structured, lambda entry: consume(entry, parent_context=hint))
             except (ValueError, OSError):
                 notices.append("工具的结构化文件结果未能完整接收。")
         return artifacts, list(dict.fromkeys(notices))

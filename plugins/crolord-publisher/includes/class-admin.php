@@ -11,6 +11,7 @@ final class Crolord_Publisher_Admin {
         add_action('wp_ajax_crolord_publisher_action', array(__CLASS__, 'action'));
     }
     public static function assets($hook) {
+        if ($hook === 'tools_page_crolord-publisher-moments') { return; }
         $screen = get_current_screen();
         $editor = $screen && $screen->post_type === 'post' && in_array($hook, array('post.php','post-new.php'), true);
         if (!current_user_can('crolord_publish_social') || !($editor || strpos($hook, 'crolord-publisher') !== false)) { return; }
@@ -19,7 +20,11 @@ final class Crolord_Publisher_Admin {
         $dependencies=$editor?array('media-views'):array();if($editor&&$screen->is_block_editor()){$dependencies[]='wp-data';$dependencies[]='wp-editor';}
         wp_enqueue_script('crolord-publisher', plugins_url('assets/admin.js', CROLORD_PUBLISHER_FILE), $dependencies, CROLORD_PUBLISHER_VERSION, true);
         wp_localize_script('crolord-publisher', 'CrolordPublisher', array('ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('crolord_publisher_ajax'), 'timezone' => wp_timezone_string()));
+        if(!$editor){wp_enqueue_script('crolord-publisher-douyin',plugins_url('assets/douyin.js',CROLORD_PUBLISHER_FILE),array('crolord-publisher'),CROLORD_PUBLISHER_VERSION,true);}
         if(!$editor){wp_enqueue_script('crolord-publisher-xhs',plugins_url('assets/xiaohongshu.js',CROLORD_PUBLISHER_FILE),array('crolord-publisher'),CROLORD_PUBLISHER_VERSION,true);}
+        if ($hook === 'settings_page_crolord-publisher' && current_user_can('manage_options')) {
+        }
+
     }
     public static function parse_date($value) {
         $value = trim((string) $value);
@@ -53,8 +58,20 @@ final class Crolord_Publisher_Admin {
             $value['xhs_video_id']=absint($input['cp_xhs_video']??$previous['xhs_video_id']??0);
             $value['xhs_cover_id']=absint($input['cp_xhs_cover']??$previous['xhs_cover_id']??0);
         }
+        
+        if(in_array('douyin',$platforms,true)){
+            $value['douyin_protocol']=Crolord_Publisher_Douyin::PROTOCOL;
+            $value['douyin_title']=sanitize_text_field($input['cp_douyin_title']??$previous['douyin_title']??'');
+            $text=$input['cp_douyin_text']??$previous['douyin_text']??'';
+            if(!is_string($text)||strlen($text)>16000){throw new RuntimeException('抖音文案过大或无效。');}
+            $value['douyin_text']=wp_strip_all_tags($text);
+            $format=$input['cp_douyin_format']??$previous['douyin_format']??'images';
+            if(!in_array($format,array('images','video'),true)){throw new RuntimeException('长文章独立接口尚未验证，不会转为图文发表。');}
+            $value['douyin_format']=$format;$value['douyin_video_id']=absint($input['cp_douyin_video']??$previous['douyin_video_id']??0);$value['douyin_cover_id']=absint($input['cp_douyin_cover']??$previous['douyin_cover_id']??0);
+        }
         return $value;
     }
+    
     private static function xhs_fields($value) {
         $video=($value['xhs_format']??'images')==='video';
         echo '<div class="cp-xhs-editor" '.(in_array('xiaohongshu',$value['platforms'],true)?'':'hidden').'><div class="cp-fields"><label>小红书标题<input name="cp_xhs_title" value="'.esc_attr($value['xhs_title']??'').'" placeholder="默认使用分享标题，最多 20 字"><span class="description">标题只出现一次，正文不再重复，文章链接始终置于文案末尾。</span></label><label>小红书媒体<select name="cp_xhs_format"><option value="images" '.selected($video,false,false).'>前九张原图</option><option value="video" '.selected($video,true,false).'>单个 MP4 ＋封面</option></select></label></div><label class="cp-xhs-text-label">小红书文案 · 可留空自动生成<textarea name="cp_xhs_text" rows="5" placeholder="留空：自动提取文章摘要或正文前 300 字、最多三段；纯图片文章只附原文链接。填写后使用此处文案，末尾自动追加文章网址。">'.esc_html($value['xhs_text']??'').'</textarea><span class="description">保留自然分段；文案与自动追加的链接合计最多 1000 字。只影响后续新任务。</span></label><div class="cp-xhs-video" '.($video?'':'hidden').'><input type="hidden" name="cp_xhs_video" value="'.(int)($value['xhs_video_id']??0).'"><input type="hidden" name="cp_xhs_cover" value="'.(int)($value['xhs_cover_id']??0).'"><div class="cp-xhs-video-preview">';
@@ -67,23 +84,25 @@ final class Crolord_Publisher_Admin {
         $value=Crolord_Publisher_Automatic::defaults(get_post_meta($post->ID,'_crolord_publisher_selection',true));
         wp_nonce_field('crolord_publisher_edit_'.$post->ID,'crolord_publisher_nonce');
         echo '<div class="cp-workspace cp-auto-workspace" data-post="'.esc_attr($post->ID).'" data-url="'.esc_url(get_permalink($post)).'"><p class="cp-intro">发布文章，同时分享到已选择的平台。</p><input type="hidden" name="cp_auto_present" value="1"><label class="cp-auto-toggle"><input type="checkbox" name="cp_sync_enabled" value="1" '.checked(!empty($value['auto_sync']),true,false).'> 自动同步</label><p class="description">微博保持正文多图；X 默认在主帖分享标题与网页卡片。</p><input type="hidden" name="cp_share_layout" value="album"><div class="cp-fields"><label>同步时间 · '.esc_html(wp_timezone_string()).'<input type="datetime-local" name="cp_schedule" value="'.esc_attr($value['not_before']?wp_date('Y-m-d\TH:i',$value['not_before']):'').'"><span class="description">留空跟随文章发布，也可设为更晚的时间。</span></label></div><p><button type="button" class="button cp-preview-button">预览同步内容</button></p><details class="cp-adjust"><summary>调整本次同步</summary><div class="cp-platforms">';
-        foreach(Crolord_Publisher_Platforms::selectable()as$key=>$label){echo '<label><input type="checkbox" name="cp_platforms[]" value="'.esc_attr($key).'" '.checked(in_array($key,$value['platforms'],true),true,false).'> '.esc_html($label).'</label>';}
+        foreach(Crolord_Publisher_Platforms::selectable()as$key=>$label){$unavailable=$key==='douyin'&&!Crolord_Publisher_Douyin_HTTP::ready();echo '<label><input type="checkbox" name="cp_platforms[]" value="'.esc_attr($key).'" '.checked(in_array($key,$value['platforms'],true),true,false).($unavailable?' disabled':'').'> '.esc_html($label.($unavailable?' · 当前分发包未启用':'')).'</label>';}
         echo '</div><input type="hidden" name="cp_choices_present" value="1"><div class="cp-fields"><label>分享标题<input name="cp_title" value="'.esc_attr($value['title']).'" placeholder="自动使用文章标题"></label><label>图片来源<select name="cp_media_mode"><option value="article" '.selected($value['media_mode'],'article',false).'>按正文顺序自动读取</option><option value="manual" '.selected($value['media_mode'],'manual',false).'>手动调整图片</option></select></label><label>X 展示<select name="cp_x_presentation"><option value="card" '.selected($value['x_presentation'],'card',false).'>主帖网页卡片</option><option value="photos" '.selected($value['x_presentation'],'photos',false).'>前四张原图＋正文网址</option></select><span class="description">网页卡片使用文章封面；四图模式保留正文网址。</span></label><label>微博媒体<select name="cp_weibo_format"><option value="images" '.selected($value['weibo_format'],'images',false).'>图片</option><option value="video" '.selected($value['weibo_format'],'video',false).'>单个 MP4</option></select></label></div><div class="cp-weibo-video" '.($value['weibo_format']==='video'?'':'hidden').'><input type="hidden" name="cp_weibo_video" value="'.(int)$value['weibo_video_id'].'"><label>视频标题<input name="cp_weibo_video_title" value="'.esc_attr($value['weibo_video_title']).'"></label><div class="cp-weibo-video-preview">';
         if($value['weibo_video_id']){echo '<video controls preload="none" src="'.esc_url(wp_get_attachment_url($value['weibo_video_id'])).'"></video>';}
         echo '</div><button type="button" class="button cp-weibo-video-choose">选择 MP4</button></div>';
         self::xhs_fields($value);
+        Crolord_Publisher_Douyin_Admin::fields($value);
         echo '<div class="cp-manual-images" '.($value['media_mode']==='manual'?'':'hidden').'><input type="hidden" name="cp_images" value="'.esc_attr(implode(',',$value['images'])).'"><div class="cp-images">';
         foreach($value['images']as$id){echo '<figure data-id="'.(int)$id.'">'.wp_get_attachment_image($id,'thumbnail').'<button type="button" class="cp-remove" aria-label="移除图片">×</button></figure>';}
         echo '</div><div class="cp-toolbar"><button type="button" class="button cp-choose">管理图片</button><button type="button" class="button cp-import">读取正文图片</button></div><div class="cp-pick-groups">';
         foreach(Crolord_Publisher_Platforms::selectable()as$key=>$label){$max=$key==='x'?4:9;$chosen=$value['platform_images'][$key]??array_slice($value['images'],0,$max);echo '<fieldset class="cp-picks" data-platform="'.esc_attr($key).'" data-maximum="'.$max.'" '.(in_array($key,$value['platforms'],true)?'':'hidden').'><legend>'.esc_html($label).' · 最多 '.$max.' 张</legend><input type="hidden" name="cp_images_'.esc_attr($key).'" value="'.esc_attr(implode(',',$chosen)).'"><div class="cp-pick-list">';foreach($value['images']as$i=>$id){echo '<label><input type="checkbox" value="'.(int)$id.'" '.checked(in_array($id,$chosen,true),true,false).'>'.wp_get_attachment_image($id,'thumbnail').'<span>'.($i+1).'</span></label>';}echo '</div></fieldset>';}
         echo '</div></div><p><button type="button" class="button cp-enqueue">为已公开文章补建任务</button></p></details><p class="cp-notice" role="status"></p><div class="cp-previews" hidden></div><div class="cp-slug-host">'.Crolord_Publisher_Poetic_Slug::summary($post->ID)['html'].'</div><div class="cp-status" aria-live="polite">';self::rows(Crolord_Publisher_Store::jobs($post->ID),$post->ID);echo '</div></div>';
     }
-    public static function states() { return array('preparing'=>'正在准备链接与媒体','prepare_failed'=>'准备失败 · 尚未提交','sdk_pending'=>'平台已接收 · 核对朋友圈详情','sdk_paused'=>'朋友圈详情待核对 · 已暂停','phone_queued'=>'等待安卓真机','phone_running'=>'真机处理微信界面','phone_blocked'=>'真机已停止 · 请检查','phone_unknown'=>'微信发表结果待核对','phone_verified'=>'真机界面已核验 · 无官方回执','scheduled'=>'定时等待','cancelled'=>'已取消','queued'=>'等待同步','running'=>'上传图片 / 核对账号','publishing'=>'正在发布','external_pending'=>'Buffer 已接收 · 等待 X 回执','external_failed'=>'Buffer 发布失败','external_paused'=>'Buffer 状态待核对','succeeded'=>'发布成功','failed'=>'同步失败','unknown'=>'结果待核对','manual_ready'=>'素材已准备 · 需手动发布','manual_recorded'=>'已手动登记'); }
+    public static function states() { return array('douyin_recorded'=>'抖音创作中心已收录 · 以审核为准','preparing'=>'正在准备链接与媒体','prepare_failed'=>'准备失败 · 尚未提交','sdk_pending'=>'平台已接收 · 核对朋友圈详情','sdk_paused'=>'朋友圈详情待核对 · 已暂停','phone_queued'=>'等待安卓真机','phone_running'=>'真机处理微信界面','phone_blocked'=>'真机已停止 · 请检查','phone_unknown'=>'微信发表结果待核对','phone_verified'=>'真机界面已核验 · 无官方回执','scheduled'=>'定时等待','cancelled'=>'已取消','queued'=>'等待同步','running'=>'上传图片 / 核对账号','publishing'=>'正在发布','external_pending'=>'Buffer 已接收 · 等待 X 回执','external_failed'=>'Buffer 发布失败','external_paused'=>'Buffer 状态待核对','succeeded'=>'发布成功','failed'=>'同步失败','unknown'=>'结果待核对','manual_ready'=>'素材已准备 · 需手动发布','manual_recorded'=>'已手动登记'); }
     public static function preparation($post_id,$jobs) {
         if (array_filter($jobs, array('Crolord_Publisher_Preparation', 'is_reservation'))) { return false; }
         $error=$post_id?get_post_meta($post_id,'_crolord_publisher_error',true):'';
         if(!$error||!Crolord_Publisher_Poetic_Slug::ready($post_id)){return false;}
         $post=get_post($post_id);$selection=Crolord_Publisher_Automatic::defaults(get_post_meta($post_id,'_crolord_publisher_selection',true));
+        if (empty($selection['platforms'])) { return false; }
         // Re-evaluate the old generic error locally, without uploading files,
         // changing the article or contacting a publishing provider.
         if(!$jobs&&$post&&$selection['media_mode']==='article'&&(strpos($error,'正文有 ')===0||strpos($error,'图片检查未通过')===0)){
@@ -102,6 +121,7 @@ final class Crolord_Publisher_Admin {
         if (!$jobs && ($preparation || $legacy_preparation || Crolord_Publisher_Store::read_failed())) { return; }
         if (!$jobs) { echo '<p class="description">暂时没有同步任务。</p>'; return; }
         foreach ($jobs as $job) {
+            if (!isset(Crolord_Publisher_Platforms::names()[$job['platform']])) { continue; }
             $name = Crolord_Publisher_Platforms::names()[$job['platform']]; $states = self::states(); $ids = json_decode($job['remote_ids'], true) ?: array();
             $payload=json_decode($job['payload'],true)?:array();$progress=json_decode($job['progress'],true)?:array();
             $state_label = $job['platform'] === 'wechat' ? '旧通道已停用' : ($states[$job['state']] ?? $job['state']);
@@ -109,11 +129,14 @@ final class Crolord_Publisher_Admin {
             if($job['platform']==='x'&&$job['state']==='external_paused'){ $observed=json_decode($job['progress'],true)?:array();if(($observed['buffer']['status']??'')==='sent'){$state_label='已发送 · 回执待核对';}}
             if($job['platform']==='weibo'&&$job['state']==='external_pending'){$state_label='微博处理媒体 / 核对发布回执';}
             if($job['platform']==='weibo'&&$job['state']==='external_paused'){$state_label='微博回执待核对 · 已暂停';}
+            if($job['platform']==='douyin'&&$job['state']==='external_pending'){$state_label='抖音已返回作品 ID · 正在核对';}
+            if($job['platform']==='douyin'&&$job['state']==='external_paused'){$state_label='抖音回执待核对 · 已暂停';}
             if($job['platform']==='xiaohongshu'&&$job['state']==='external_pending'){$state_label='小红书笔记已提交 · 核对实际内容';}
             if($job['platform']==='xiaohongshu'&&$job['state']==='external_paused'){$state_label='小红书回执待核对 · 已暂停';}
             if($job['platform']==='xiaohongshu'&&$job['state']==='xhs_recorded'){$state_label='创作中心已收录 · 详情未完整核验';}
             if($job['platform']==='xiaohongshu'&&$job['state']==='xhs_session_wait'){$state_label=Crolord_Publisher_XHS_Session::info()['label'].' · 任务已保留';}
             if($job['platform']==='xiaohongshu'&&$job['state']==='unknown'&&Crolord_Publisher_XHS_Admin::publish_blocked($job,$progress)){$state_label='发表请求被拦截 · 结果待核对';}
+            
             $xhs_held = Crolord_Publisher_XHS::locally_held($job);
             if ($xhs_held) { $state_label = '尚未发送 · 已保留任务'; }
             echo '<article class="cp-job" data-platform="' . esc_attr($job['platform']) . '" data-job="' . esc_attr($job['id']) . '" data-state="' . esc_attr($job['state']) . '"><div><strong>' . esc_html($name) . '</strong><span class="cp-state">' . esc_html($state_label) . '</span></div>';
@@ -131,7 +154,7 @@ final class Crolord_Publisher_Admin {
                 }
                 echo '</article>'; continue;
             }
-            if($job['platform']==='xiaohongshu'){Crolord_Publisher_XHS_Admin::row($job,$payload,$progress,$ids);}elseif($job['platform']!=='wechat'){self::media_counts($payload,$progress,$job['platform']);}
+            if($job['platform']==='douyin'){echo '<p>'.esc_html($payload['douyin_title']??'').'</p><p class="cp-xhs-preview-text">'.nl2br(esc_html($payload['douyin_description']??'')).'</p><p><a href="https://creator.douyin.com/creator-micro/content/manage" target="_blank" rel="noopener noreferrer">核对抖音创作中心</a></p>';foreach($ids as$id){if(preg_match('/^[0-9]{16,22}$/D',(string)$id)){echo '<p>作品 ID：'.esc_html($id).'</p>';}}self::douyin_diagnostics($job,$progress['douyin_http']??array());}elseif($job['platform']==='xiaohongshu'){Crolord_Publisher_XHS_Admin::row($job,$payload,$progress,$ids);}elseif($job['platform']!=='wechat'){self::media_counts($payload,$progress,$job['platform']);}
             if ($job['platform'] === 'wechat') {
                 echo '<p class="cp-history-note">历史记录 · 仅供查看。原状态：' . esc_html($states[$job['state']] ?? $job['state']) . '</p>';
                 if (!empty($payload['not_before'])) { echo '<p class="cp-time">原计划：' . esc_html(wp_date('Y-m-d H:i', (int) $payload['not_before'])) . '</p>'; }
@@ -146,6 +169,10 @@ final class Crolord_Publisher_Admin {
                 echo '<button type="button" class="button cp-action" data-operation="copy">复制历史文案</button></article>';
                 continue;
             }
+            
+            
+            
+            
             if($job['platform']==='weibo'&&(Crolord_Publisher_Weibo_Browser::route($payload)||Crolord_Publisher_Weibo_API::route($payload)||Crolord_Publisher_Weibo::web($payload)||Crolord_Publisher_Weibo_Native::route($payload))){
                 if(!empty($payload['media_warnings'])){echo '<p class="description">部分正文图片无法读取，本任务仅包含可用的媒体库图片。</p>';}
                 if(Crolord_Publisher_Weibo_Native::route($payload)&&!empty($payload['weibo_statement'])){
@@ -166,18 +193,18 @@ final class Crolord_Publisher_Admin {
                 if ($job['state']==='external_failed') { echo '<button type="button" class="button cp-action" data-operation="buffer_retry">重试同一 Buffer 帖</button>'; }
             }
             if (!empty($payload['not_before'])) { echo '<p class="cp-time">计划：' . esc_html(wp_date('Y-m-d H:i', (int) $payload['not_before']) . ' · ' . wp_timezone_string()) . '</p>'; }
-            if ($job['error_text']) { echo '<p class="cp-error">' . esc_html($job['platform'] === 'xiaohongshu' ? Crolord_Publisher_XHS_Admin::queue_error($job) : $job['error_text']) . '</p>'; }
+            if ($job['error_text']) { $display_error = $job['platform'] === 'xiaohongshu' ? Crolord_Publisher_XHS_Admin::queue_error($job) : ($job['platform'] === 'douyin' ? (Crolord_Publisher_Douyin::diagnostic_message($job['error_text']) ?? '抖音接口未确认。') : $job['error_text']); echo '<p class="cp-error">' . esc_html($display_error) . '</p>'; }
             if ($ids) { echo '<p>平台 ID：' . esc_html(implode(' · ', $ids)) . '</p>'; }
-            if (($job['runner']??'php')!=='browser'&&!($job['platform']==='xiaohongshu'&&$ids)&&($job['state'] === 'queued' || (in_array($job['state'],array('external_pending'),true) && (int)$job['available']<=time()))) { echo '<button type="button" class="button cp-run">继续处理此任务</button>'; }
+            if (!in_array(($job['runner']??'php'), array('browser'), true)&&!($job['platform']==='xiaohongshu'&&$ids)&&($job['state'] === 'queued' || (in_array($job['state'],array('external_pending'),true) && (int)$job['available']<=time()))) { echo '<button type="button" class="button cp-run">继续处理此任务</button>'; }
             if ($xhs_held) { echo '<p class="description">本条没有提交发表请求，无需填写笔记 ID 或确认未发表。只恢复这一条，保留原图、文案和排期。</p><button type="button" class="button cp-action" data-operation="xhs_retry_unsent">恢复这一条同步</button>'; }
-            elseif ($job['state'] === 'failed' && !$buffer_id) { echo '<button type="button" class="button cp-action" data-operation="retry">重试未完成部分</button>'; if (!$ids) { echo '<button type="button" class="button cp-action" data-operation="refresh">采用当前设置并重试</button>'; } }
+            elseif ($job['state'] === 'failed' && !$buffer_id) { echo '<button type="button" class="button cp-action" data-operation="retry">' . '重试未完成部分' . '</button>'; if (!$ids) { echo '<button type="button" class="button cp-action" data-operation="refresh">采用当前设置并重试</button>'; } }
             if (!$ids && !$buffer_id && in_array($job['state'], array('scheduled','queued','failed','manual_ready','cancelled'), true)) {
                 echo '<div class="cp-schedule-controls"><label>重新排期<input type="datetime-local" class="cp-job-date" value="' . esc_attr(!empty($payload['not_before']) ? wp_date('Y-m-d\TH:i', (int) $payload['not_before']) : '') . '"></label><button type="button" class="button cp-action" data-operation="reschedule">保存排期</button>';
                 if ($job['state'] !== 'cancelled') { echo '<button type="button" class="button cp-action" data-operation="cancel">取消同步</button>'; }
                 echo '</div>';
             }
             if ($job['state'] === 'unknown' && !$buffer_id) {
-                if ($job['platform'] === 'xiaohongshu') { Crolord_Publisher_XHS_Admin::unknown($job, $progress); }
+                if ($job['platform'] === 'douyin') { echo '<p>发表回执待核对，原任务保留，不自动重发。可先只读检查创作中心；不需要填写尚未取得的作品 ID。</p><button type="button" class="button cp-action" data-operation="lookup">只读核对本次作品</button><details><summary>已知作品 ID 时手动登记</summary><label>已发表作品 ID <input class="cp-receipt" inputmode="numeric"></label><button type="button" class="button cp-action" data-operation="reconcile">登记作品 ID 并核对</button></details>'; } elseif ($job['platform'] === 'xiaohongshu') { Crolord_Publisher_XHS_Admin::unknown($job, $progress); }
                 else {
                 $where=($payload['x_route']??'')==='buffer'?'我已在 Buffer 和 X 两处核对，确认没有此帖或待发布任务':'我已核对平台，确认当前这一帖没有发布';
                 echo '<p>先在平台核对。已经保存的平台 ID 不会重发；当前未知的一帖必须确认。</p><label>已发布的当前帖 ID <input class="cp-receipt" '.($job['platform']==='xiaohongshu'?'':'inputmode="numeric"').' placeholder="平台文章 ID"></label><button type="button" class="button cp-action" data-operation="reconcile">登记已发布 ID</button><label><input type="checkbox" class="cp-absent">'.esc_html($where).'</label><button type="button" class="button cp-action" data-operation="reset_unknown">确认未发布后重试</button>';
@@ -194,11 +221,15 @@ final class Crolord_Publisher_Admin {
             echo '</article>';
         }
     }
+    public static function douyin_diagnostics($job, $progress) {
+        echo '<p>'.esc_html(Crolord_Publisher_Douyin_HTTP::UNAVAILABLE_MESSAGE).'</p>';
+    }
     public static function settings() {
         if (!current_user_can('manage_options')) { return; }
         echo '<div class="wrap cp-settings"><h1>Publisher</h1><p>记录在此，也分享在别处。</p>';
         Crolord_Publisher_Weibo_Admin::render();
         Crolord_Publisher_XHS_Admin::render();
+        Crolord_Publisher_Douyin_Admin::render();
         Crolord_Publisher_Buffer::render();
         echo '<section><h2>连接状态</h2><button type="button" class="button cp-environment-test">检查后台队列连接</button><p class="cp-diagnostic-result" role="status"></p></section></div>';
 
@@ -210,6 +241,7 @@ final class Crolord_Publisher_Admin {
         wp_die('旧授权方式已停用，请返回 Publisher 连接 Buffer。已有凭据保留。', '', array('response'=>410));
     }
     private static function media_counts($payload,$progress,$platform) {
+        
         if(Crolord_Publisher_Platforms::card($payload)){
             echo '<p class="cp-media-counts">正文网页卡片请求 · 未上传相册 · 不另发网址评论／回复</p>';
             if($platform==='weibo'&&!empty($progress['weibo']['main_verified'])){
@@ -240,6 +272,8 @@ final class Crolord_Publisher_Admin {
         foreach ($ids as $id) {
             if (!current_user_can('edit_post', $id) || Crolord_Publisher_Store::jobs($id)) { continue; }
             $post = get_post($id); if (!$post || $post->post_password) { continue; }
+            $selection = Crolord_Publisher_Automatic::defaults(get_post_meta($id, '_crolord_publisher_selection', true));
+            if (empty($selection['platforms'])) { continue; }
             $pending = get_post_meta($id, Crolord_Publisher_Automatic::PENDING, true); $error = get_post_meta($id, '_crolord_publisher_error', true);
             if (!$pending && !$error) { continue; }
             $shown = true;
@@ -287,10 +321,14 @@ final class Crolord_Publisher_Admin {
             catch (Throwable $e) { wp_send_json_error(array('message' => $e->getMessage()), 409); }
             wp_send_json_success(array('message' => '准备任务已更新，已有发布记录保持原状。'));
         }
+        
         if ($job['platform']==='weibo') {
             try{$handled=Crolord_Publisher_Weibo_Native::action($job,$operation);if($handled!==null){Crolord_Publisher::kick();wp_send_json_success(array('message'=>'微博任务已更新，由插件 PHP 后台队列继续处理。'));}
                 if(!Crolord_Publisher_Weibo_Native::route($payload)){throw new RuntimeException('旧通道已停用；仅通过“迁移此任务到插件内通道”迁移确定未发出的任务。已有 ID、结果未知或已有发表意图的旧任务不换通道重发。');}
             }catch(Throwable $e){wp_send_json_error(array('message'=>$e->getMessage()),409);}
+        }
+        if ($job['platform']==='douyin') {
+            try{if(Crolord_Publisher_Douyin::action($job,$operation)){Crolord_Publisher::kick();$messages=array('publication_profile'=>'已核验本次发表验证资料；没有发短信、上传或发表。','publication_methods'=>'已准备本次发表验证方式；尚未发送短信或重新发表。','publication_sms_send'=>'已处理本次本人短信发送请求；没有重新发表。','publication_sms_validate'=>'验证码已核验；原任务将只继续一次本次发表，结果仍须核对作品回执。','lookup'=>'已只读核对创作中心；没有重新上传或发表。');$reply=array('message'=>$messages[$operation]??'已保存作品 ID，仅核对原作品。');if(in_array($operation,array('publication_methods','publication_sms_send','publication_sms_validate'),true)){$fresh=Crolord_Publisher_Store::get($job['id']);$reply['verification']=Crolord_Publisher_Douyin::publication_mfa_view($fresh,json_decode($fresh['progress'],true)['douyin_http']??array());}wp_send_json_success($reply);}}catch(Throwable $e){wp_send_json_error(array('message'=>$e->getMessage()),409);}
         }
         if ($job['platform']==='xiaohongshu') {
             try{$handled=Crolord_Publisher_XHS::action($job,$operation);if($handled!==null){Crolord_Publisher::kick();wp_send_json_success(array('message'=>'小红书任务已更新，后台继续处理同一任务。'));}}
@@ -311,7 +349,9 @@ final class Crolord_Publisher_Admin {
                 $values['state']=$time>time()?'scheduled':Crolord_Publisher::waiting_state($job['platform'],$payload);
                 $values['available']=max(time(),$time); $values['payload']=wp_json_encode($payload); $values['error_text']='';
             }
-            $changed=$wpdb->update($table,$values,array('id'=>$job['id'],'state'=>$job['state'],'lease'=>$job['lease']));
+            $schedule_where = array('id' => $job['id'], 'state' => $job['state'], 'lease' => $job['lease']);
+            
+            $changed=$wpdb->update($table,$values,$schedule_where);
             if ($changed) { Crolord_Publisher::due($job['id'],$operation==='reschedule'?$time:0); }
         }
         elseif ($operation === 'retry') {
@@ -329,11 +369,14 @@ final class Crolord_Publisher_Admin {
             $selection=Crolord_Publisher_Automatic::defaults($selection);
             $selection['requested_by']=get_current_user_id();
             try { $payload=Crolord_Publisher::for_platform(Crolord_Publisher::snapshot($job['post_id'],$selection),$job['platform']); } catch (Throwable $e) { wp_send_json_error(array('message'=>$e->getMessage()),400); }
+            
             $payload=Crolord_Publisher::bind($payload,$job['platform']);
             $valid=Crolord_Publisher_Platforms::validate($job['platform'],$payload);
             if (is_wp_error($valid)) { wp_send_json_error(array('message'=>$valid->get_error_message()),400); }
             $available=max(time(),(int)$payload['not_before']);
-            $changed=$wpdb->update($table,array('runner'=>$job['platform']==='weibo'&&Crolord_Publisher_Weibo_Browser::route($payload)?'browser':'php','payload'=>wp_json_encode($payload),'progress'=>'{}','state'=>$available>time()?'scheduled':Crolord_Publisher::waiting_state($job['platform'],$payload),'lease'=>'','error_text'=>'','available'=>$available,'touched'=>time()),array('id'=>$job['id'],'state'=>'failed'));
+            $refresh_progress = '{}'; $refresh_where = array('id' => $job['id'], 'state' => 'failed');
+            
+            $changed=$wpdb->update($table,array('runner'=>Crolord_Publisher::runner($job['platform'], $payload),'payload'=>wp_json_encode($payload),'progress'=>$refresh_progress,'state'=>$available>time()?'scheduled':Crolord_Publisher::waiting_state($job['platform'],$payload),'lease'=>'','error_text'=>'','available'=>$available,'touched'=>time()),$refresh_where);
             if ($changed) { Crolord_Publisher::due($job['id'],(int)$payload['not_before']); }
         }
         elseif ($operation === 'record' && $job['state'] === 'manual_ready') {

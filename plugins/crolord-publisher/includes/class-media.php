@@ -133,6 +133,8 @@ final class Crolord_Publisher_Media {
         return array('ids'=>$ids,'unavailable'=>$unavailable,'blocked'=>$blocked,'occurrences'=>$occurrences,'duplicates'=>$duplicates,'unique'=>$unique,'source'=>$source,'issues'=>$issues);
     }
     public static function maximum($selection) {
+        if(in_array('douyin',$selection['platforms']??array(),true)&&($selection['douyin_format']??'images')!=='video'){return 9;}
+        
         if(in_array('xiaohongshu',$selection['platforms']??array(),true)&&($selection['xhs_format']??'images')!=='video'){return 9;}
         return in_array('weibo',$selection['platforms']??array('weibo','x'),true)&&($selection['weibo_format']??'images')!=='video'?9:4;
     }
@@ -142,6 +144,8 @@ final class Crolord_Publisher_Media {
         if($found['blocked']){throw new Crolord_Publisher_Media_Error($found['issues']);}
         $selection['platform_images']=array('weibo'=>$found['ids'],'x'=>array_slice($found['ids'],0,4));
         if(in_array('xiaohongshu',$selection['platforms']??array(),true)){$selection['platform_images']['xiaohongshu']=$found['ids'];}
+        if(in_array('douyin',$selection['platforms']??array(),true)){$selection['platform_images']['douyin']=$found['ids'];}
+        
         $selection['media_audit']=array_diff_key($found,array('ids'=>true));
         $selection['media_warnings']=$found['blocked'];$selection['allow_empty_media']=true;return $selection;
     }

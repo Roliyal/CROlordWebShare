@@ -1,5 +1,6 @@
 """Small, bounded document exporter. No interpreter, shell, templates or host-path input."""
 import csv
+import hashlib
 import io
 import json
 import math
@@ -7,12 +8,14 @@ import re
 import zipfile
 from xml.sax.saxutils import escape
 
+from echoes_names import naming_context, output_name
+
 TOOL_NAME = "echoes_create_document"
 TOOL = {
     "type": "function", "name": TOOL_NAME, "deferLoading": False,
     "description": "创建并交付真实可下载文件：DOCX、XLSX、TXT、Markdown、CSV、JSON。文档用 content，表格用 rows。只写入本次访客私有文件区，无需用户另行确认。不要用此工具伪造图片、PDF、视频或工具执行结果。文件卡片由前端自动显示，不要编造 sandbox、服务器路径或下载地址。",
     "inputSchema": {"type": "object", "properties": {
-        "name": {"type": "string", "description": "文件名，扩展名必须与 format 一致"},
+        "name": {"type": "string", "description": "描述内容的简短英文文件名，使用小写 kebab-case，例如 cloud-native-deployment-guide.docx；不要用通用名或中文名，扩展名必须与 format 一致"},
         "format": {"type": "string", "enum": ["docx", "xlsx", "txt", "md", "csv", "json"]},
         "title": {"type": "string"}, "content": {"type": "string", "description": "文档正文；JSON 格式时为有效 JSON 字符串"},
         "rows": {"type": "array", "items": {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}}, "description": "CSV/XLSX 的行数据，第一行为表头"}
@@ -115,4 +118,5 @@ def create(arguments):
         if not content.strip():raise ValueError("文件内容为空。")
         if fmt == "json":json.loads(content)
         data = content.encode("utf-8")
-    return name, data
+    context = naming_context(title, content[:2000])
+    return output_name(name, fmt, "document", context, hashlib.sha256(data).hexdigest()), data

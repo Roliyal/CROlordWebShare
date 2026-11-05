@@ -27,19 +27,22 @@ final class Crolord_Publisher_Automatic {
         $saved=is_array($saved)?$saved:array();$new=empty($saved['automatic_schema']);
         $default_platforms=array('weibo','x');
         if(class_exists('Crolord_Publisher_XHS')&&Crolord_Publisher_XHS::enabled()){$default_platforms[]='xiaohongshu';}
+        
         $value=wp_parse_args($saved,array('automatic_schema'=>1,'auto_sync'=>true,'share_layout'=>'album','x_presentation'=>'card','platforms'=>array('weibo','x'),'title'=>'','location'=>'','place_id'=>'','images'=>array(),'platform_images'=>array(),'media_mode'=>empty($saved['images'])?'article':'manual','x_delivery'=>'buffer','weibo_delivery'=>'php','weibo_format'=>'images','weibo_statement'=>0,'weibo_video_id'=>0,'weibo_video_title'=>'','not_before'=>0));
         // Editor preferences apply only to future snapshots. Never rewrite an existing job.
         if(in_array($saved['share_layout']??'',array('platform','card'),true)){$value['weibo_format']='images';}
         $value['share_layout']='album';
         $value['x_presentation']=$value['x_presentation']==='photos'?'photos':'card';
         if(!array_key_exists('platforms',$saved)){$value['platforms']=$default_platforms;}
-        $value['platforms']=array_values(array_intersect(array('weibo','x','xiaohongshu'),(array)$value['platforms']));
-        if($new&&empty($value['platforms'])){$value['platforms']=array('weibo','x');}
+        $value['platforms']=array_values(array_intersect(array('weibo','x','xiaohongshu','douyin'),(array)$value['platforms']));
+        if(($saved['douyin_protocol']??'')!==Crolord_Publisher_Douyin::PROTOCOL){$value['platforms']=array_values(array_diff($value['platforms'],array('douyin')));}
+        // An explicit selection that no longer contains supported platforms stays empty.
         $value['automatic_schema']=1;$value['x_delivery']='buffer';$value['weibo_delivery']='php';$value['location']='';$value['place_id']='';
         if(in_array('xiaohongshu',$value['platforms'],true)){
             $value['xhs_title']=$saved['xhs_title']??'';$value['xhs_format']=($saved['xhs_format']??'images')==='video'?'video':'images';$value['xhs_video_id']=(int)($saved['xhs_video_id']??0);$value['xhs_cover_id']=(int)($saved['xhs_cover_id']??0);
             $value['xhs_text']=$saved['xhs_text']??'';
         }
+        
         return $value;
     }
     private static function owner($post) {
