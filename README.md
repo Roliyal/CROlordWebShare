@@ -6,7 +6,7 @@ Roliyal 的 WordPress 主题与七个自研插件。同步日期为 2026-12-02�
 | --- | --- | --- |
 | Crolord 主题 | 2.4.228 | [themes/crolord](themes/crolord/) |
 | Comment Tools | 1.9.16 | [plugins/crolord-comment-tools](plugins/crolord-comment-tools/) |
-| Echoes | 1.22.48 | [plugins/crolord-chatgpt](plugins/crolord-chatgpt/) |
+| Echoes | 1.22.49 | [plugins/crolord-chatgpt](plugins/crolord-chatgpt/) |
 | Keepsakes | 1.3.5 | [plugins/crolord-keepsakes](plugins/crolord-keepsakes/) |
 | Map | 1.6.25 | [plugins/crolord-map](plugins/crolord-map/) |
 | Publisher | 1.34.7（仓库分发版） | [plugins/crolord-publisher](plugins/crolord-publisher/) |
@@ -22,7 +22,7 @@ Roliyal 的 WordPress 主题与七个自研插件。同步日期为 2026-12-02�
 ## 分发范围
 
 - Comment Tools 1.9.16 基于线上 1.9.15，新增服务端反机器人和垃圾评论检查。头像保留用户手动选择。自动模式优先使用 Gravatar，未匹配时给同一评论者分配固定的随机头像。
-- Echoes 1.22.48 包含 WordPress 界面和新版 Python 运行服务。已移除技术实践写作入口、后台设置和专用生成流程，历史 Boughs 文章仍可正常阅读和编辑。
+- Echoes 1.22.49 包含 WordPress 界面和新版 Python 运行服务。已移除技术实践写作入口、后台设置和专用生成流程，历史 Boughs 文章仍可正常阅读和编辑。
 - Publisher 1.34.7 以源码形式分发。朋友圈模块可连接另行部署的微信执行节点，节点内部源码和抖音传输实现属于生产环境。公开版的抖音连接和自动发表处于停用状态。详见 [Publisher 文档](plugins/crolord-publisher/README.md)。
 - Momo 和第三方 WP Super Cache 由各站点独立管理。WP Super Cache 可从 WordPress 官方插件目录获取。
 - 主题包含已授权的 Wayfarer 笔刷轨迹图。其他部分主题图片沿用仓库中已公开的版本。

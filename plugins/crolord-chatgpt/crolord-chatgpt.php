@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Echoes
  * Description: Echoes 对话与 Roliyal Personal Agent。
- * Version: 1.22.48
+ * Version: 1.22.49
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: issac
@@ -20,7 +20,7 @@ if ($crolord_legacy_active) {
     return;
 }
 
-define('FIELDNOTES_CHATGPT_VERSION', '1.22.48');
+define('FIELDNOTES_CHATGPT_VERSION', '1.22.49');
 define('FIELDNOTES_CHATGPT_FILE', __FILE__);
 define('FIELDNOTES_CHATGPT_DIR', plugin_dir_path(__FILE__));
 define('FIELDNOTES_CHATGPT_URL', plugin_dir_url(__FILE__));

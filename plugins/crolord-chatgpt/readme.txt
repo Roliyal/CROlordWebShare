@@ -2,7 +2,7 @@
 Contributors: issac
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 1.22.48
+Stable tag: 1.22.49
 License: GPLv2 or later
 
 为思绪，留一处回响。
@@ -14,6 +14,9 @@ License: GPLv2 or later
 上传并启用插件，在设置中连接自己的账号。
 
 == Changelog ==
+= 1.22.49 =
+* Center the stock and travel shortcuts and retain their descriptions on small screens.
+
 = 1.22.48 =
 * Retire the guided technical-practice form and skill while preserving existing Boughs articles.
 

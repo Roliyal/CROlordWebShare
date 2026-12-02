@@ -78,9 +78,15 @@ $icon = function ($name, $size = 20) {
                     <p class="fnchat-eyebrow">一方思考的留白</p>
                     <h2>把想法，<span>放在这里。</span></h2>
                     <p class="fnchat-welcome-copy">一段文字，一张照片，或一个尚未成形的念头。</p>
-                    <?php if ($article_topics) : ?><div class="fnchat-prompts">
+                    <?php if ($article_topics) : ?><div class="fnchat-prompts" role="group" aria-label="手记快捷入口">
                         <?php foreach ($article_topics as $skill => $topic) : ?>
-                            <button type="button" data-article-topic="<?php echo esc_attr($skill); ?>" aria-haspopup="dialog" aria-controls="fnchat-article-dialog"><strong><?php echo esc_html($topic['label']); ?></strong><span><?php echo esc_html($topic['description']); ?></span><?php $icon('chevron', 14); ?></button>
+                            <button type="button" data-article-topic="<?php echo esc_attr($skill); ?>" aria-haspopup="dialog" aria-controls="fnchat-article-dialog">
+                                <span class="fnchat-prompt-copy">
+                                    <strong><?php echo esc_html($topic['label']); ?></strong>
+                                    <small><?php echo esc_html($topic['description']); ?></small>
+                                </span>
+                                <?php $icon('chevron', 14); ?>
+                            </button>
                         <?php endforeach; ?>
                     </div><?php endif; ?>
                 </div>

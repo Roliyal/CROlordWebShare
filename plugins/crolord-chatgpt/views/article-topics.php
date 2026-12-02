@@ -4,13 +4,13 @@ return array(
     'market-analyst' => array(
         'label' => '股票',
         'title' => '股票手记',
-        'description' => '记下这笔持仓的经过',
+        'description' => '记一笔交易的经过',
         'icon' => 'stock',
     ),
     'life-writer' => array(
         'label' => '足迹',
         'title' => '足迹手记',
-        'description' => '用照片和沿途记录写游记',
+        'description' => '记下沿途的所见',
         'icon' => 'wayfarer',
         'attachment' => '添加照片',
         'attachment_icon' => 'photo',
