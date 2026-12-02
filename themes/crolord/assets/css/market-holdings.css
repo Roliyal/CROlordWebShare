@@ -1,0 +1,92 @@
+.fn-market-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.fn-market-intro-main { min-width: 0; display: flow-root; }
+.fn-market-intro .boughs-heading { grid-template-columns: minmax(0, 1fr); }
+.fn-market-intro .boughs-heading label { color: inherit; font: inherit; letter-spacing: inherit; }
+
+.fn-market-holdings {
+  min-width: 0;
+  margin: 0 0 28px;
+  padding: 7px clamp(17px, 2vw, 24px);
+  border-radius: 20px;
+  background: #fafafb;
+  color: #1d1d1f;
+  font-family: var(--crolord-font-text, "SFProPingFangSC", -apple-system, sans-serif);
+  letter-spacing: 0;
+}
+.fn-market-holdings > ul { margin: 0; padding: 0; list-style: none; }
+.fn-market-holding-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name change" "prices change";
+  gap: 4px 16px;
+  align-content: center;
+  align-items: center;
+  min-height: 72px;
+  height: 100%;
+  padding: 11px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.fn-market-holding-link:hover { color: inherit; text-decoration: none; }
+.fn-market-holding-link:focus-visible { outline: 1px solid #a1a1a6; outline-offset: 4px; border-radius: 6px; }
+.fn-market-holding + .fn-market-holding { border-top: 1px solid #e9e9ec; }
+.fn-market-panel#fn-market-panel { scroll-margin-block-start: 88px; }
+.fn-market-holding-name {
+  grid-area: name;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fn-market-holding-prices {
+  grid-area: prices;
+  min-width: 0;
+  color: #6e6e73;
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.fn-market-holding-price { color: #515156; }
+.fn-market-holding-slash { margin-inline: 4px; color: #b6b6bc; }
+.fn-market-holding .fn-market-holding-change {
+  grid-area: change;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.fn-market-holding.is-stale .fn-market-holding-price { color: #86868b; }
+
+@media (min-width: 960px) {
+  .fn-market-intro {
+    --market-intro-top: 18px;
+    --market-intro-bottom: 38px;
+  }
+  .fn-market-intro:has(.fn-market-holdings:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(276px, 33%);
+    column-gap: clamp(24px, 4.2vw, 64px);
+  }
+  .fn-market-intro .boughs-heading { margin-block-start: var(--market-intro-top); }
+  .fn-market-intro .fn-market-search { margin-block-end: var(--market-intro-bottom); }
+  .fn-market-holdings {
+    display: grid;
+    align-self: stretch;
+    margin-block: var(--market-intro-top) var(--market-intro-bottom);
+  }
+  .fn-market-holdings > ul { display: grid; grid-auto-rows: minmax(min-content, 1fr); }
+  .fn-market-holding-link { min-height: 64px; }
+  .fn-market-holdings:has(> ul > li:only-child) { align-self: center; }
+  .fn-market-holding:only-child .fn-market-holding-link { min-height: 88px; }
+}
+@media (max-width: 959px) {
+  .fn-market-intro:has(.fn-market-holdings:not([hidden])) .fn-market-search { margin-bottom: 20px; }
+  .fn-market-holdings { max-width: 680px; }
+}

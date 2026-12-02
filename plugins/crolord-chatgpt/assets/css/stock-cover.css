@@ -1,0 +1,33 @@
+.entry-content > figure.roliyal-stock-cover {
+  width: 100%;
+  margin: 0 0 clamp(24px, 4vw, 40px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.entry-content > figure.roliyal-stock-cover > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+}
+
+.roliyal-stock-cover > img,
+.roliyal-stock-cover-image,
+.fn-market-note-thumbnail:is([src*="/stock-cover/"], [src*="/roliyal-foot-bath"], [src*="/roliyal-rooftop"]) {
+  --stock-cover-inline-fade: linear-gradient(90deg, transparent, rgb(0 0 0 / .22) 15%, #000 53% 88%, transparent);
+  --stock-cover-block-fade: linear-gradient(180deg, transparent, #000 22% 86%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-mask-image: var(--stock-cover-inline-fade), var(--stock-cover-block-fade);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--stock-cover-inline-fade), var(--stock-cover-block-fade);
+  mask-composite: intersect;
+}
+
+.post-thumb:has(.roliyal-stock-cover-image) {
+  background: transparent;
+}

@@ -7,6 +7,7 @@
   const auto = form.querySelector('[name="home_auto"]');
   const descriptionAuto = form.querySelector('[name="home_description_auto"]');
   function render() {
+    if (!auto) return;
     root.classList.toggle('cseo-is-auto', auto.checked);
     const read = name => form.querySelector(`[name="${name}"]`)?.value || '';
     root.querySelector('[data-result="site"]').textContent = read('site_name');
@@ -34,22 +35,56 @@
       item.append(title, desc); result.append(item);
     });
   }
-  form.addEventListener('input', render);
-  form.addEventListener('change', render);
-  form.querySelectorAll('.cseo-media').forEach(block => {
-    const input = block.querySelector('input'); const img = block.querySelector('img');
+  if (auto) {
+    form.addEventListener('input', event => {
+      if (event.target.matches('[name="site_name"], [name="home_title"], [name="description"], [data-row="name"], [data-row="description"]')) render();
+    });
+    form.addEventListener('change', event => {
+      if (event.target.matches('[name="home_auto"], [name="home_description_auto"], [data-row="title-auto"], [data-row="description-auto"]')) render();
+    });
+    render();
+  }
+  const media = new Map([...form.querySelectorAll('.cseo-media')].map(block => [block.querySelector('input').name, block]));
+  function showImage(img, url) {
+    if (url) img.setAttribute('src', url);
+    else img.removeAttribute('src');
+    img.hidden = !url;
+  }
+  function renderMedia() {
+    const share = media.get('image_id');
+    const shareUrl = share.dataset.selected || share.dataset.fallback;
+    const urls = {
+      image_id: shareUrl,
+      logo_id: media.get('logo_id').dataset.selected || shareUrl,
+      icon_id: media.get('icon_id').dataset.selected || media.get('icon_id').dataset.fallback
+    };
+    media.forEach((block, key) => {
+      showImage(block.querySelector('img'), urls[key]);
+      block.querySelector('[data-image-source]').textContent = block.dataset.selected ? '媒体库已选' : block.dataset.fallbackLabel;
+      block.querySelector('.cseo-clear').hidden = block.querySelector('input').value === '0';
+    });
+    showImage(root.querySelector('[data-brand-preview="icon"]'), urls.icon_id);
+    showImage(root.querySelector('[data-brand-preview="logo"]'), urls.logo_id);
+  }
+  media.forEach(block => {
+    const input = block.querySelector('input');
     block.querySelector('.cseo-choose').addEventListener('click', () => {
       if (!window.wp?.media) return;
       const picker = window.wp.media({title:'选择 SEO 图片', library:{type:'image'}, multiple:false});
       picker.on('select', () => {
         const selected = picker.state().get('selection').first().toJSON();
-        input.value = selected.id; img.src = selected.sizes?.thumbnail?.url || selected.url; img.hidden = false;
+        input.value = selected.id;
+        block.dataset.selected = selected.url;
+        renderMedia();
       });
       picker.open();
     });
-    block.querySelector('.cseo-clear').addEventListener('click', () => { input.value = '0'; img.removeAttribute('src'); img.hidden = true; });
+    block.querySelector('.cseo-clear').addEventListener('click', () => {
+      input.value = '0';
+      block.dataset.selected = '';
+      renderMedia();
+    });
   });
-  render();
   const checkButton = root.querySelector('#cseo-check');
   const fullButton = root.querySelector('#cseo-full');
   const checkResult = root.querySelector('#cseo-check-result');

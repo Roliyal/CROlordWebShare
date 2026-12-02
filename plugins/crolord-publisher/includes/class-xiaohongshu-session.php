@@ -113,6 +113,7 @@ final class Crolord_Publisher_XHS_Session {
     }
     public static function resume() {
         $c = Crolord_Publisher_XHS::config(); if (!$c['uid'] || !$c['verified'] || self::info($c, false)['waiting']) { return 0; }
+        Crolord_Publisher_Store::expire_stale();
         try { $result = Crolord_Publisher_Store::locked(function () {
             $c = Crolord_Publisher_XHS::config(); if (!$c['uid'] || !$c['verified'] || self::info($c, false)['waiting']) { return 0; }
             $writing = $c['enabled'] && !self::info($c)['waiting'];

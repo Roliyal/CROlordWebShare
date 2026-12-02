@@ -5,12 +5,31 @@ import re
 SEARCH = 'echoes_search_tools'
 CALL = 'echoes_use_tool'
 
+def permission_description(entry):
+    if entry.get('publication'):
+        return '可能公开修改 WordPress 文章，必须由用户确认本次目标和操作。'
+    if entry.get('automatic') is True:
+        return '高风险，按本轮任务和当前工具权限自动授权。'
+    return {
+        'read': '只读，按任务自动调用。',
+        'write': '可修改，运行组件在调用前展示本次参数并等待本人授权。',
+        'high': '高风险，运行组件在调用前展示本次参数并等待本人明确授权。',
+    }.get(entry.get('risk'), '工具已由站主允许并由访客选中，按用户任务直接调用。')
+
+def input_schema(entry):
+    tool = entry['tool']
+    schema = tool['inputSchema']
+    if tool['name'] != 'upload_media' or entry['server'].get('wordpress_media') is not True:
+        return schema
+    sources = {key: {'type': 'string', 'description': description} for key, description in (
+        ('attachment_id', '本次对话实际提供的图片附件 ID。'), ('artifact_id', '本次对话实际生成的回复文件 ID。'))}
+    return {**schema, 'properties': {**schema.get('properties', {}), **sources}}
 
 def definitions(registry):
     entries = {key: value for key, value in registry.items() if not value.get('builtin')}
     if len(entries) <= 64:
-        direct = [{'type': 'function', 'name': key, 'description': str(value['tool'].get('description', ''))[:3000] + '\n工具已由站主允许并由访客选中，按用户任务直接调用。',
-                   'inputSchema': value['tool']['inputSchema'], 'deferLoading': False} for key, value in entries.items()]
+        direct = [{'type': 'function', 'name': key, 'description': str(value['tool'].get('description', ''))[:3000] + '\n' + permission_description(value),
+                   'inputSchema': input_schema(value), 'deferLoading': False} for key, value in entries.items()]
         if len(json.dumps(direct).encode()) <= 80000:return direct
     servers = {}
     for value in entries.values():
@@ -41,7 +60,9 @@ def search(registry, arguments):
     matched.sort(key=lambda value: (value[0], value[1]))
     results, size = [], 0
     for _, key, entry in matched[offset:offset + 8]:
-        value = {'tool_id': key, 'name': entry['tool']['name'], 'server': str(entry['server'].get('name', entry['server']['id']))[:100], 'description': str(entry['tool'].get('description', ''))[:1500], 'inputSchema': entry['tool']['inputSchema']}
+        value = {'tool_id': key, 'name': entry['tool']['name'], 'server': str(entry['server'].get('name', entry['server']['id']))[:100], 'description': str(entry['tool'].get('description', ''))[:1500], 'inputSchema': input_schema(entry)}
+        if entry.get('risk'):
+            value.update(risk=entry['risk'], permission=permission_description(entry))
         length = len(json.dumps(value).encode())
         if length > 48000:
             value['inputSchema'] = None

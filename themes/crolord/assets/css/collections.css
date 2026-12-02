@@ -5,6 +5,13 @@
   font-family: var(--sans);
   letter-spacing: -.015em;
 }
+
+@media (min-width: 1600px) {
+  .page-shell.boughs-room:is(.boughs-investing, .boughs-minimalism) {
+    max-width: 1660px;
+    padding-inline: clamp(56px, 4.3vw, 90px);
+  }
+}
 .boughs-page *,
 .boughs-page *::before,
 .boughs-page *::after {
@@ -37,13 +44,7 @@
   letter-spacing: -.055em;
   overflow-wrap: anywhere;
 }
-.boughs-heading-detail {
-  display: block;
-  margin-top: 12px;
-  color: #86868b;
-  font-size: .52em;
-  letter-spacing: -.025em;
-}
+
 .boughs-heading > p {
   max-width: 440px;
   padding-bottom: 4px;
@@ -51,11 +52,7 @@
   font-size: 15px;
   line-height: 1.95;
 }
-.boughs-room-subtitle {
-  margin-top: 14px !important;
-  color: #929298;
-  font-size: 16px;
-}
+
 .boughs-section-heading {
   display: flex;
   align-items: baseline;
@@ -122,10 +119,7 @@
   font-size: 15px;
   line-height: 1.95;
 }
-.boughs-index-heading {
-  margin: 8px 0 38px;
-}
-.boughs-index-heading h1,
+
 main.boughs-minimalism .boughs-heading h1,
 .boughs-unified .boughs-heading h1 {
   font: 500 clamp(32px, 3.7vw, 48px)/1.4 var(--sans);
@@ -137,23 +131,9 @@ main.boughs-minimalism .boughs-heading,
   display: block;
   margin: 8px 0 42px;
 }
-.boughs-work-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 28px;
-  margin: 0 0 34px;
-  color: #929298;
-  font-size: 13px;
-  line-height: 1.9;
-}
-.boughs-work-filter a {
-  padding: 5px 0;
-  white-space: nowrap;
-}
-.boughs-work-filter a[aria-current=page] {
-  color: #1d1d1f;
-  text-decoration: none;
-}
+
+
+
 .boughs-unified.is-notes .boughs-practices {
   margin-top: 0;
 }
@@ -177,7 +157,6 @@ main.boughs-minimalism .boughs-heading,
   aspect-ratio: 1.5;
   overflow: hidden;
   border-radius: 20px;
-  background: #f5f5f7;
 }
 .boughs-entry-link > figure img {
   display: block;
@@ -189,8 +168,7 @@ main.boughs-minimalism .boughs-heading,
   position: relative;
   padding: 22px 30px 0 0;
 }
-.boughs-entry-copy time,
-.boughs-practice-date {
+.boughs-entry-copy time{
   color: #a1a1a6;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -265,10 +243,7 @@ main.boughs-minimalism .boughs-heading,
 .boughs-entry.is-practice:last-child {
   border-bottom: 0;
 }
-.boughs-practice-date {
-  padding-top: 6px;
-  line-height: 1.8;
-}
+
 .boughs-practice-copy h3 {
   font-size: 22px;
   font-weight: 500;
@@ -324,22 +299,8 @@ main.boughs-minimalism .boughs-heading,
 .boughs-practice-results .boughs-pagination {
   padding-bottom: 20px;
 }
-.boughs-download {
-  display: inline-flex;
-  align-self: start;
-  align-items: center;
-  gap: 20px;
-  min-height: 38px;
-  padding: 7px 15px;
-  border-radius: 999px;
-  background: #1d1d1f;
-  color: #fff;
-  font-size: 12px;
-}
-.boughs-source {
-  color: #86868b;
-  font-size: 13px;
-}
+
+
 .boughs-fave-filters {
   display: flex;
   flex-wrap: wrap;
@@ -383,10 +344,7 @@ main.boughs-minimalism .boughs-heading,
 .boughs-keepsakes .fave-card-copy {
   padding: 20px 0 0;
 }
-.boughs-keepsakes .fave-card-kind {
-  color: #a1a1a6;
-  font-size: 11px;
-}
+
 .boughs-keepsakes .fave-card-copy h3 {
   margin: 10px 0 12px;
   font-size: 22px;
@@ -394,11 +352,7 @@ main.boughs-minimalism .boughs-heading,
   line-height: 1.5;
   letter-spacing: -.03em;
 }
-.boughs-keepsakes .fave-card-description {
-  color: #86868b;
-  font-size: 14px;
-  line-height: 1.95;
-}
+
 @media (max-width: 800px) {
   .page-shell.boughs-page {
     padding: 44px 28px 76px;
@@ -418,18 +372,13 @@ main.boughs-minimalism .boughs-heading,
     grid-template-columns: 1fr;
     gap: 12px;
   }
-  .boughs-practice-date {
-    padding-top: 0;
-  }
+  
 }
 @media (max-width: 580px) {
   .page-shell.boughs-page {
     padding: 36px 22px 64px;
   }
-  .boughs-index-heading {
-    margin: 2px 0 28px;
-  }
-  .boughs-index-heading h1,
+  
   main.boughs-minimalism .boughs-heading h1,
   .boughs-unified .boughs-heading h1 {
     font-size: 32px;
@@ -440,11 +389,7 @@ main.boughs-minimalism .boughs-heading,
   .boughs-unified .boughs-heading {
     margin: 2px 0 32px;
   }
-  .boughs-work-filter {
-    gap: 6px 24px;
-    margin-bottom: 26px;
-    font-size: 12px;
-  }
+  
   .boughs-heading {
     gap: 20px;
   }

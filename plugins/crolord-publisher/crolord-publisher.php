@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Publisher
- * Description: 写在这里，也分享给远方。
- * Version: 1.34.3
+ * Description: 同步 WordPress 文章并管理发布记录。
+ * Version: 1.34.7
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: issac
@@ -10,13 +10,14 @@
  * Text Domain: crolord-publisher
  */
 if (!defined('ABSPATH')) { exit; }
-define('CROLORD_PUBLISHER_VERSION', '1.34.3');
+define('CROLORD_PUBLISHER_VERSION', '1.34.7');
 define('CROLORD_PUBLISHER_FILE', __FILE__);
 
 define('CROLORD_PUBLISHER_DB_VERSION', '1.24.5');
 spl_autoload_register(function ($class) {
     static $files = array(
         'crolord_publisher' => 'class-publisher.php',
+        'crolord_publisher_moments_sync' => 'class-moments-sync.php',
         'crolord_publisher_douyin' => 'class-douyin.php',
         'crolord_publisher_douyin_admin' => 'class-douyin-admin.php',
         'crolord_publisher_douyin_http' => 'class-douyin-http.php',
@@ -27,7 +28,6 @@ spl_autoload_register(function ($class) {
         'crolord_publisher_diagnostics' => 'class-diagnostics.php',
         'crolord_publisher_media' => 'class-media.php',
         'crolord_publisher_media_error' => 'class-media.php',
-        'crolord_publisher_oauth' => 'class-oauth.php',
         'crolord_publisher_platforms' => 'class-platforms.php',
         'crolord_publisher_poetic_slug' => 'class-poetic-slug.php',
         'crolord_publisher_english_links' => 'class-english-links.php',
@@ -44,7 +44,6 @@ spl_autoload_register(function ($class) {
         'crolord_publisher_weibo' => 'class-weibo.php',
         'crolord_publisher_weibo_admin' => 'class-weibo-admin.php',
         'crolord_publisher_weibo_api' => 'class-weibo-api.php',
-        'crolord_publisher_weibo_api_error' => 'class-weibo-api.php',
         'crolord_publisher_weibo_browser' => 'class-weibo-browser.php',
         'crolord_publisher_weibo_connection_error' => 'class-weibo-session.php',
         'crolord_publisher_weibo_link_tail' => 'class-weibo-link-tail.php',
@@ -63,4 +62,7 @@ spl_autoload_register(function ($class) {
 register_activation_hook(__FILE__, array('Crolord_Publisher', 'install'));
 register_deactivation_hook(__FILE__, function () { wp_unschedule_hook('crolord_publisher_slug'); wp_unschedule_hook('crolord_publisher_prepare'); wp_clear_scheduled_hook('crolord_publisher_tick'); wp_unschedule_hook('crolord_publisher_due'); wp_unschedule_hook('crolord_publisher_xhs_resume'); wp_clear_scheduled_hook('crolord_publisher_duoplus_tick'); wp_clear_scheduled_hook('crolord_publisher_duoplus_watchdog'); });
 add_action('plugins_loaded', array('Crolord_Publisher', 'boot'));
-register_deactivation_hook(__FILE__, function () { wp_clear_scheduled_hook('crolord_publisher_moments_tick'); });
+register_deactivation_hook(__FILE__, function () {
+    wp_clear_scheduled_hook('crolord_publisher_moments_tick');
+    wp_clear_scheduled_hook(Crolord_Publisher_Weibo_Session::KEEPALIVE);
+});

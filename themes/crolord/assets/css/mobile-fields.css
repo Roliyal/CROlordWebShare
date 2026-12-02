@@ -1,0 +1,45 @@
+@media (any-pointer: coarse) {
+  /* A readable base size avoids automatic iOS focus zoom. */
+  body :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"],
+    input[type="url"], input[type="tel"], input[type="password"], input[type="number"],
+    input[type="date"], input[type="datetime-local"], input[type="time"], textarea,
+    [contenteditable]:not([contenteditable="false"], .block-editor-rich-text__editable)) {
+    font-size: max(16px, 1em) !important;
+  }
+  .login #login .input { font-size: max(17px, 1em) !important; }
+
+  html.crolord-input-keyboard {
+    padding-block-end: var(--crolord-input-scroll-room, 0px);
+    scroll-behavior: auto !important;
+  }
+  html.crolord-input-keyboard :is(dialog[open], .components-modal__frame[role="dialog"]).crolord-input-dialog {
+    position: fixed;
+    inset-block-start: var(--crolord-input-top);
+    inset-block-end: auto;
+    max-block-size: var(--crolord-input-room);
+    margin-block: 0;
+    overflow-y: auto;
+  }
+  html.crolord-input-keyboard textarea:focus {
+    box-sizing: border-box;
+    max-block-size: calc(var(--crolord-input-room) - 8px);
+  }
+  html.crolord-input-keyboard .comment-form .fct-composer-shell:focus-within :is(.fct-emoji-editor, textarea[data-fct-source]) {
+    max-block-size: max(54px, calc(var(--crolord-input-room) - 64px));
+  }
+
+  /* Keep Echoes' compact composer and tool search above the keyboard. */
+  html.crolord-input-keyboard .fnchat.fnchat-shared.is-keyboard-open .fnchat-shell {
+    top: var(--crolord-input-top);
+    height: var(--crolord-input-room);
+  }
+  html.crolord-input-keyboard .fnchat .fnchat-connect-panel:focus-within {
+    position: fixed;
+    inset: var(--crolord-input-top) 12px auto;
+    width: min(420px, calc(100% - 24px));
+    max-width: none;
+    max-height: var(--crolord-input-room);
+    margin-inline: auto;
+    overflow-y: auto;
+  }
+}

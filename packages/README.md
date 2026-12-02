@@ -1,9 +1,12 @@
-# 当前 WordPress 安装包
+# 构建 WordPress 安装包
 
-已公开上传主题及六个插件的 7 个安装 ZIP；文件内容与源码逐项核对。`SHA256SUMS.json` 提供包校验值，`CONTENTS.json` 提供包内每个文件的校验值。
+从仓库根目录运行打包脚本，按固定文件顺序和时间戳在 `dist/` 生成 ZIP 和 SHA-256 校验清单。
 
-Publisher 1.34.3 的清理版源码位于 `plugins/crolord-publisher/`。其 ZIP 已在本地打包和检查，但自动审批仍因协议资料风险拒绝公开上传，当前未收录；具体包版本、文件清单、校验值及检查范围见 `PUBLISHER-PENDING.json`，需进一步确认公开该包。
+```sh
+python3 tools/build-packages.py
+```
 
-Publisher 仓库分发版已排除抖音协议实现及设备环境资料，抖音连接和自动发表不可用；原加密设置和历史任务保留。仍需线上原有抖音能力的站点不要安装本分发版。
+安装时在 WordPress 后台上传本地生成的 ZIP。仓库从 2026-12-02 起提供当前源码和本地构建流程，历史 ZIP、校验清单和分发记录可在 Git 历史中查看。
 
-本次仅同步仓库，没有安装或部署这些包。roliyal.com 的线上主题、插件、账号和执行节点均保持原样。
+- Echoes 1.22.48 的安装包包含对应的 Python 运行源码。部署与账号配置详见[插件文档](../plugins/crolord-chatgpt/)。
+- Publisher 1.34.7 通过[公开源码](../plugins/crolord-publisher/)分发。旧版 Publisher ZIP 的公开上传曾被自动审批拒绝，记录见 Git 历史。

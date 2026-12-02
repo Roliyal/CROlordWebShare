@@ -5,7 +5,7 @@ final class Crolord_Echoes_Account {
     const CACHE='crolord_echoes_account_state';
     private static $local=null;
     public static function request($operation,$payload=array(),$timeout=8) {
-        if(!in_array($operation,array('status','health','upgrade','upload_begin','upload_chunk','upload_finish','login','logout','chat','start','poll','cancel','approve','upload','remove','reset','tools','discover','artifact_info','artifact_chunk','publisher_clock'),true))return new WP_Error('account_operation','账号操作无效。');
+        if(!in_array($operation,array('status','health','upgrade','upload_begin','upload_chunk','upload_finish','login','logout','chat','start','poll','cancel','approve','upload','remove','reset','tools','discover','artifact_info','artifact_chunk','publisher_clock','agent_tasks'),true))return new WP_Error('account_operation','账号操作无效。');
         $path=defined('CROLORD_ECHOES_BRIDGE_KEY_FILE')?CROLORD_ECHOES_BRIDGE_KEY_FILE:'/var/lib/crolord-echoes/bridge.key';
         if(!is_readable($path))return new WP_Error('account_runtime_missing','请先按插件说明在服务器安装账号运行组件。');
         $key=trim((string)file_get_contents($path));if(!preg_match('/^[a-f0-9]{64}$/D',$key))return new WP_Error('account_key','账号运行组件配置无效。');
@@ -67,7 +67,7 @@ final class Crolord_Echoes_Account {
     }
     public static function reply($fallback,$input,$context) {
         if(!is_wp_error($fallback))return $fallback;
-        $payload=array_intersect_key($context,array_flip(array('visitor','request_id','model','effort','instructions','tools','mcp_servers','conversation_id','web_search','outputs_enabled','artifact_limit','artifact_days')));
+        $payload=array_intersect_key($context,array_flip(array('visitor','request_id','model','effort','instructions','tools','mcp_servers','conversation_id','web_search','outputs_enabled','artifact_limit','artifact_days','agent')));
         $payload['messages']=$input;$payload['timeout']=(int)$context['timeout'];
         $payload['bailian']=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration():array('enabled'=>false);
         $result=self::request('chat',$payload,min(135,max(25,(int)$context['timeout']+10)));

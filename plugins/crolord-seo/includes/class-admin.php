@@ -18,10 +18,17 @@ final class Crolord_SEO_Admin {
     public static function menu() { add_options_page('SEO', 'SEO', 'manage_options', 'crolord-seo', array(__CLASS__, 'page')); }
 
     public static function assets($hook) {
-        if ($hook !== 'settings_page_crolord-seo' && !in_array($hook, array('post.php','post-new.php'), true)) return;
+        $settings = $hook === 'settings_page_crolord-seo';
+        if (!$settings) {
+            if (!in_array($hook, array('post.php', 'post-new.php'), true)) return;
+            $screen = get_current_screen();
+            $type = $screen && $screen->post_type ? get_post_type_object($screen->post_type) : null;
+            if (!$type || !$type->public || $type->name === 'attachment') return;
+        }
         wp_enqueue_style('crolord-seo-admin', plugins_url('assets/admin.css', CROLORD_SEO_FILE), array(), CROLORD_SEO_VERSION);
+        if (!$settings) return;
         wp_enqueue_script('crolord-seo-admin', plugins_url('assets/admin.js', CROLORD_SEO_FILE), array(), CROLORD_SEO_VERSION, true);
-        if ($hook === 'settings_page_crolord-seo') wp_enqueue_media();
+        wp_enqueue_media();
     }
 
     public static function input($label, $name, $value, $hint = '', $type = 'text', $extra = '') {
@@ -32,20 +39,28 @@ final class Crolord_SEO_Admin {
         echo '</label>';
     }
 
-    public static function media($label, $key, $id) {
-        $image = $id ? wp_get_attachment_image_url($id, 'thumbnail') : '';
-        echo '<div class="cseo-media"><span>' . esc_html($label) . '</span><div><img alt="" ' . ($image ? 'src="' . esc_url($image) . '"' : 'hidden') . '><input type="hidden" name="' . esc_attr($key) . '" value="' . absint($id) . '"><button type="button" class="button cseo-choose">选择图片</button> <button type="button" class="button-link cseo-clear">使用默认</button></div></div>';
+    public static function media($label, $key, $id, $selected, $fallback, $fallback_label) {
+        $image = $selected ?: $fallback;
+        echo '<div class="cseo-media cseo-brand" data-selected="' . esc_url($selected) . '" data-fallback="' . esc_url($fallback) . '" data-fallback-label="' . esc_attr($fallback_label) . '">';
+        echo '<span>' . esc_html($label) . '</span><img alt="' . esc_attr($label) . '" ' . ($image ? 'src="' . esc_url($image) . '"' : 'hidden') . '>';
+        echo '<input type="hidden" name="' . esc_attr($key) . '" value="' . absint($id) . '">';
+        echo '<small data-image-source>' . esc_html($selected ? '媒体库已选' : $fallback_label) . '</small>';
+        echo '<button type="button" class="button cseo-choose" aria-label="' . esc_attr('选择' . $label) . '">选择图片</button>';
+        echo '<button type="button" class="button-link cseo-clear"' . ($id ? '' : ' hidden') . '>使用默认</button></div>';
     }
 
-    public static function status_markup() {
-        $s = Crolord_SEO_Core::settings(); $status = (array) get_option(Crolord_SEO_Discovery::STATUS, array());
-        echo '<div class="cseo-deliveries" data-pending="' . Crolord_SEO_Batches::pending() . '" data-next-due="' . Crolord_SEO_Batches::next_due() . '">';
-        foreach (array('google'=>'Google','baidu'=>'百度','indexnow'=>'IndexNow / Bing 等') as $key=>$label) {
-            $configured = isset(Crolord_SEO_Discovery::engines($s)[$key]);
+    public static function status_markup($settings = null) {
+        $s = $settings ?? Crolord_SEO_Core::settings();
+        $status = (array) get_option(Crolord_SEO_Discovery::STATUS, array());
+        $engines = Crolord_SEO_Discovery::engines($s);
+        $snapshot = Crolord_SEO_Batches::snapshot($s);
+        echo '<div class="cseo-deliveries" data-pending="' . $snapshot['pending'] . '" data-next-due="' . $snapshot['next_due'] . '">';
+        foreach (Crolord_SEO_Batches::ENGINES as $key => $label) {
+            $configured = isset($engines[$key]);
             $v = $status[$key] ?? array();
             echo '<div><strong>' . esc_html($label) . '</strong><span>';
             if (!$configured) { echo '配置：尚未配置</span></div>'; continue; }
-            $current = isset($v['credential_key']) && hash_equals(Crolord_SEO_Discovery::proof_key($s,$key),(string)$v['credential_key']);
+            $current = ($v['scope'] ?? 0) === Crolord_SEO_Core::INDEX_SCOPE && isset($v['credential_key']) && hash_equals(Crolord_SEO_Discovery::proof_key($s,$key),(string)$v['credential_key']);
             $check = $current ? ($v['credential_check'] ?? 'unconfirmed') : 'unconfirmed';
             echo '<span class="cseo-proof-line">配置：' . ($key === 'google' ? 'JSON 已保存' : ($key === 'baidu' ? 'Token 已保存' : '本站验证文件已启用')) . '</span>';
             $check_text = $check === 'verified' ? ($key === 'google' ? '授权换取令牌已通过' : ($key === 'baidu' ? '接口已接受此 Token' : '接口已接受验证文件')) : ($check === 'failed' ? '未通过，请按下方原因处理' : '尚未确认有效性');
@@ -85,51 +100,73 @@ final class Crolord_SEO_Admin {
                 echo '<small>提交方式：普通收录 API。API 回执不会登记为 sitemap 文件；官方「数据反馈」统计去重后的新增链接，不等于本次 API 接收数量。当前接口没有提供单网址后台受理记录查询字段。</small>';
                 $quota=Crolord_SEO_Verification::quota($s);if(($quota['until'] ?? 0)>time())echo '<small>百度因配额暂停发送；预计 ' . esc_html(wp_date('Y-m-d H:i:s',$quota['until'])) . ' 后按小批量重新核对。不会反复全站重推。</small>';
                 echo '<p><button type="button" class="button cseo-baidu-retry">排队百度未接收的网址</button></p>';
-                $fields=Crolord_SEO_Verification::response_fields($v);if($fields)echo '<details class="cseo-response"><summary>查看接口实际返回的计数字段</summary><pre>' . esc_html(wp_json_encode($fields,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)) . '</pre></details>';
-                echo '<details><summary>在百度 sitemap 通道登记文件</summary><p>首次需在百度后台登记下列网址明细文件。它们不是索引文件；API 接收不代表已完成这项登记，是否可提交取决于百度此通道的配额。</p><ul>';
-                for($page=1,$pages=max(1,(int)ceil(Crolord_SEO_Discovery::total()/300));$page<=$pages;$page++){ $map=home_url('/crolord-seo-posts-' . $page . '.xml');echo '<li><a href="' . esc_url($map) . '" target="_blank" rel="noopener noreferrer">' . esc_html($map) . '</a></li>'; }echo '</ul></details>';
+                $fields=$current ? Crolord_SEO_Verification::response_fields($v) : array();if($fields)echo '<details class="cseo-response"><summary>查看接口实际返回的计数字段</summary><pre>' . esc_html(wp_json_encode($fields,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)) . '</pre></details>';
+                $map = Crolord_SEO_Discovery::sitemap_page_url();
+                echo '<details><summary>在百度 sitemap 通道登记文件</summary><p>百度普通收录 API 和 sitemap 登记使用独立通道。</p><p><a href="' . esc_url($map) . '" target="_blank" rel="noopener noreferrer">' . esc_html($map) . '</a></p></details>';
             } elseif ($key==='indexnow') echo '<small>到 Bing Webmaster Tools 的 IndexNow 报告查看提交网址样本、提交时间与来源。官方页面展示范围以 Bing 实际报告为准；本地列表不是官方后台截图。</small>';
-            Crolord_SEO_Batches::markup($key);
+            Crolord_SEO_Batches::markup($key, $snapshot['batches'][$key]);
             echo '</span></div>';
         }
         echo '</div>';
+        return $snapshot;
     }
 
     public static function page() {
         if (!current_user_can('manage_options')) return;
-        $s = Crolord_SEO_Core::settings(); $auto = Crolord_SEO_Core::home_info(array_replace($s, array('home_mode'=>'auto','home_description_auto'=>1)));
+        $s = Crolord_SEO_Core::settings();
         $shown = Crolord_SEO_Core::home_info($s);
+        $fixed_copy = Crolord_SEO_Core::uses_fixed_search_copy();
+        $auto = $fixed_copy ? $shown : Crolord_SEO_Core::home_info(array_replace($s, array('home_mode'=>'auto','home_description_auto'=>1)));
         $saved = isset($_GET['saved']) && $_GET['saved'] === '1';
         $rows = $s['sections'];
+        $editorial_rows = array();
+        $allowed = Crolord_SEO_Discovery::public_urls();
         echo '<div class="wrap cseo' . ($s['home_mode'] === 'auto' ? ' cseo-is-auto' : '') . '" data-auto-title="' . esc_attr($auto['title']) . '" data-auto-description="' . esc_attr($auto['description']) . '" data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-nonce="' . esc_attr(wp_create_nonce('crolord_seo_delivery')) . '" data-saved="' . ($saved ? '1' : '0') . '">';
-        echo '<header class="cseo-header"><div><p class="cseo-eyebrow">ROLIYAL · SEARCH</p><h1>SEO</h1><p>读懂此刻的站点，让新的内容被发现。</p></div><span class="cseo-version">' . esc_html(CROLORD_SEO_VERSION) . '</span></header>';
+        echo '<header class="cseo-header"><div><p class="cseo-eyebrow">ROLIYAL · SEARCH</p><h1>SEO</h1><p>管理站点的搜索展示、抓取白名单与提交通知。</p></div><span class="cseo-version">' . esc_html(CROLORD_SEO_VERSION) . '</span></header>';
         if (Crolord_SEO_Core::conflict()) echo '<div class="notice notice-warning inline"><p>检测到其他 SEO 插件，本插件已暂停前台输出与自动提交，避免重复标记。请只保留一个 SEO 插件负责搜索信息。</p></div>';
         if (!get_option('blog_public')) echo '<div class="notice notice-warning inline"><p>阅读设置目前禁止搜索引擎索引。本插件尊重此设置，不提交网址。需要公开时，请先调整 WordPress 阅读设置。</p></div>';
         if ($saved) echo '<div class="notice notice-success inline"><p>已保存，网页标记已更新。正在向已配置的搜索引擎提交更新通知。</p></div>';
         if (isset($_GET['invalid'])) echo '<div class="notice notice-error inline"><p>有一项输入未通过验证，已保留原值。请检查图片尺寸、栏目网址或搜索引擎凭据。</p></div>';
         echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post" id="cseo-form"><input type="hidden" name="action" value="crolord_seo_save">';
         wp_nonce_field('crolord_seo_save');
-        echo '<div class="cseo-layout"><main><section class="cseo-card"><h2>站点与首页</h2><p>自动读取当前站点标题、简介，以及静态首页的最新摘要。文章标题与摘要也随文章保存自动更新。</p><div class="cseo-two">';
-        self::input('站点名称', 'site_name', $s['site_name'], '用于搜索结果中的站点名称。', 'text', 'maxlength="100" data-preview="site"');
+        echo '<div class="cseo-layout"><main><section class="cseo-card"><h2>站点与首页</h2><p>' . ($fixed_copy ? '首页与栏目使用已确认的搜索文案。' : '自动读取当前站点标题、简介，以及静态首页的最新摘要。文章标题与摘要也随文章保存自动更新。') . '</p><div class="cseo-two">';
+        self::input('站点名称', 'site_name', $s['site_name'], '用于搜索结果中的站点名称。', 'text', 'maxlength="100"' . ($fixed_copy ? ' readonly' : ''));
         self::input('站点别名', 'alternate_name', $s['alternate_name'], '可选，例如中文名或常用简称。', 'text', 'maxlength="100"');
-        echo '</div><label class="cseo-toggle"><input type="checkbox" name="home_auto" value="1" ' . checked($s['home_mode'], 'auto', false) . '> 自动读取最新首页标题</label><div class="cseo-auto-values"><strong>当前标题</strong><div data-auto-output="title">' . esc_html($auto['title']) . '</div></div><div class="cseo-custom">';
-        self::input('首页搜索标题', 'home_title', $s['home_title'], '自定义模式下使用；不会修改首页可见的大标题。', 'text', 'maxlength="150" data-preview="title"');
         echo '</div>';
-        echo '<input type="hidden" name="home_description_mode_present" value="1"><label class="cseo-toggle"><input type="checkbox" name="home_description_auto" value="1" ' . checked(!empty($s['home_description_auto']), true, false) . '> 自动读取最新首页摘要</label>';
-        self::input('首页摘要', 'description', $shown['description'], '可单独填写摘要，首页标题仍可自动读取。搜索引擎可能按查询重新选取摘要。', 'textarea', 'maxlength="500" data-preview="description"' . (!empty($s['home_description_auto']) ? ' readonly' : ''));
+        if ($fixed_copy) {
+            self::input('首页搜索标题', 'home_title', $shown['title'], '', 'text', 'readonly');
+            self::input('首页摘要', 'description', $shown['description'], '', 'textarea', 'readonly');
+        } else {
+            echo '<label class="cseo-toggle"><input type="checkbox" name="home_auto" value="1" ' . checked($s['home_mode'], 'auto', false) . '> 自动读取最新首页标题</label><div class="cseo-auto-values"><strong>当前标题</strong><div>' . esc_html($auto['title']) . '</div></div><div class="cseo-custom">';
+            self::input('首页搜索标题', 'home_title', $s['home_title'], '自定义模式下使用；不会修改首页可见的大标题。', 'text', 'maxlength="150"');
+            echo '</div>';
+            echo '<input type="hidden" name="home_description_mode_present" value="1"><label class="cseo-toggle"><input type="checkbox" name="home_description_auto" value="1" ' . checked(!empty($s['home_description_auto']), true, false) . '> 自动读取最新首页摘要</label>';
+            self::input('首页摘要', 'description', $shown['description'], '可单独填写摘要，首页标题仍可自动读取。搜索引擎可能按查询重新选取摘要。', 'textarea', 'maxlength="500"' . (!empty($s['home_description_auto']) ? ' readonly' : ''));
+        }
         self::input('作者 / 站点负责人', 'person_name', $s['person_name'], '', 'text', 'maxlength="100"');
         echo '<div class="cseo-images">';
-        $brand = Crolord_SEO_Core::image($s);
-        foreach (array('站点标识','搜索图标','默认分享图片') as $label) echo '<figure class="cseo-brand"><img src="' . esc_url($brand) . '" alt="' . esc_attr($label . ' · 站点 Logo') . '"><figcaption>' . esc_html($label) . '<small>跟随当前站点 Logo</small></figcaption></figure>';
-        echo '</div><p class="cseo-help">统一使用站点当前 Logo；更换 Logo 后自动同步。文章分享同样使用 Logo，标题和摘要沿用文章内容。</p></section>';
-        echo '<section class="cseo-card"><h2>栏目与说明</h2><p>自动读取每个栏目的公开页面、开场文字与实际关联文章，提取思想、关键词和摘要。保存设置或更新公开内容后自动刷新。</p><div class="cseo-sections">';
+        $share = Crolord_SEO_Core::image($s);
+        $logo = Crolord_SEO_Core::logo_image($s)['url'] ?? '';
+        $search_icon = Crolord_SEO_Core::search_icon($s)['url'] ?? '';
+        self::media('站点标识 Logo', 'logo_id', $s['logo_id'], Crolord_SEO_Core::attachment_image(absint($s['logo_id']))['url'] ?? '', $share, '跟随默认分享图片');
+        self::media('搜索图标 Icon', 'icon_id', $s['icon_id'], Crolord_SEO_Core::icon_attachment(absint($s['icon_id']))['url'] ?? '', Crolord_SEO_Core::search_icon(array())['url'] ?? '', '跟随站点图标');
+        self::media('默认分享图片', 'image_id', $s['image_id'], Crolord_SEO_Core::attachment_image(absint($s['image_id']))['url'] ?? '', Crolord_SEO_Core::image(array()), '跟随站点分享图');
+        echo '</div><p class="cseo-help">首页图片站点地图使用 Logo。站点仅声明一个搜索图标，浏览器标签页也会使用该图标。图标请使用方形图片，建议 96 × 96 像素以上的 PNG。</p></section>';
+        echo '<section class="cseo-card"><h2>栏目与说明</h2><p>' . ($fixed_copy ? '以下栏目按确认顺序输出固定名称和摘要。' : '自动读取每个栏目的公开页面、开场文字与实际关联文章，提取思想、关键词和摘要。保存设置或更新公开内容后自动刷新。') . '</p><div class="cseo-sections">';
         foreach (array_slice($rows,0,8) as $i=>$row) {
-            $page_id = url_to_postid(Crolord_SEO_Core::local_url($row['url'] ?? ''));
-            $page = $page_id && Crolord_SEO_Core::public_post($page_id) ? get_post($page_id) : null;
-            $editorial = Crolord_SEO_Editorial::describe($row,$s);
-            echo '<div class="cseo-section" data-section="' . $i . '" data-keywords="' . esc_attr(wp_json_encode(array_slice($editorial['keywords'],0,3))) . '"><div class="cseo-two">';
+            if ($fixed_copy) {
+                echo '<div class="cseo-section"><div class="cseo-two">';
+                self::input('栏目名称', 'sections[' . $i . '][name]', $row['name'], '', 'text', 'readonly');
+                self::input('栏目网址', 'sections[' . $i . '][url]', $row['url'], '', 'url', 'readonly');
+                echo '</div>';
+                self::input('栏目摘要', 'sections[' . $i . '][description]', $row['description'], '', 'textarea', 'readonly');
+                echo '</div>';
+                continue;
+            }
+            $editorial = $editorial_rows[$i] = Crolord_SEO_Editorial::describe($row,$s);
+            echo '<div class="cseo-section"><div class="cseo-two">';
             self::input('栏目名称', 'sections[' . $i . '][name]', $row['name'] ?? '', '', 'text', 'maxlength="80" data-row="name"');
-            self::input('栏目网址', 'sections[' . $i . '][url]', $row['url'] ?? '', '', 'url', 'data-row="url"');
+            self::input('栏目网址', 'sections[' . $i . '][url]', $row['url'] ?? '', '', 'url', 'readonly');
             echo '</div>';
             echo '<p class="cseo-thought">' . esc_html($editorial['thought']) . '</p><label class="cseo-toggle"><input type="checkbox" name="sections[' . $i . '][description_auto]" value="1" data-row="description-auto" ' . checked($editorial['description_auto'],true,false) . '> 自动提取栏目思想与摘要</label>';
             self::input('栏目摘要', 'sections[' . $i . '][description]', $editorial['description'], '', 'textarea', 'maxlength="300" data-row="description"' . ($editorial['description_auto'] ? ' readonly' : ''));
@@ -143,8 +180,9 @@ final class Crolord_SEO_Admin {
             echo '</div>';
             echo '</div>';
         }
-        echo '</div></section><section class="cseo-card"><h2>自动提交通知</h2><p>保存 SEO 设置、发布或更新公开文章时自动提交。提交回执与收录状态分开显示；不会推送草稿、私密或受保护内容。</p>';
-        echo '<div id="cseo-delivery" aria-live="polite">'; self::status_markup(); echo '</div><div class="cseo-actions"><button type="button" class="button button-primary" id="cseo-full">提交全站公开网址</button><button type="button" class="button cseo-check" id="cseo-check">检查凭据（仅首页）</button></div><p id="cseo-check-result" class="cseo-help" aria-live="polite">全站操作包含首页、公开栏目和文章；百度会跳过内容未变且已有有效 API 回执的网址。保存设置只通知实际变化的网址。官方后台记录、接口接收与收录分别核对。</p>';
+        echo '</div></section><section class="cseo-card"><h2>抓取与提交白名单</h2><p>当前允许抓取和提交 ' . count($allowed) . ' 个页面。站点地图、校验文件和站点图标资源按精确地址放行。</p><ul class="cseo-allowed-urls">';
+        foreach ($allowed as $url) echo '<li><a href="' . esc_url($url) . '">' . esc_html($url) . '</a></li>';
+        echo '</ul><div id="cseo-delivery" aria-live="polite">'; self::status_markup($s); echo '</div><div class="cseo-actions"><button type="button" class="button button-primary" id="cseo-full">提交白名单网址</button><button type="button" class="button cseo-check" id="cseo-check">检查凭据（仅首页）</button></div><p id="cseo-check-result" class="cseo-help" aria-live="polite">百度会跳过内容未变且已有有效 API 回执的网址。接口接收、抓取与收录分别核对。</p>';
         echo '<details class="cseo-engine"><summary>Google · Search Console</summary><p>通过 Google 官方接口提交更新后的站点地图。先在 Google Cloud 启用 Search Console API，创建服务账号，并把服务账号邮箱添加到对应 Search Console 站点且给予提交站点地图所需权限；随后在这里保存 JSON 密钥。</p>';
         self::input('Search Console 资源名称', 'google_property', $s['google_property'], '需与后台完全一致，例如 https://roliyal.com/ 或 sc-domain:roliyal.com。');
         echo '<label class="cseo-toggle"><input type="checkbox" name="google_property_auto" value="1" ' . checked($s['google_property_auto'],1,false) . '> 自动匹配此账号已授权的本站网址或域名资源</label><p class="cseo-help">只选择本站已获得完整权限的资源；不创建资源、不增加 Google 权限。</p>';
@@ -167,9 +205,10 @@ final class Crolord_SEO_Admin {
         echo '<details class="cseo-engine"><summary>站点验证标记</summary><p>验证代码只用于证明站点所有权；不等同于自动推送凭据。填写代码值，不要粘贴整段 HTML。</p><div class="cseo-two">';
         foreach (array('google'=>'Google','bing'=>'Bing','baidu'=>'百度') as $key=>$label) self::input($label . ' 验证代码', $key . '_verification', $s[$key . '_verification'], '', 'text', 'maxlength="200"');
         echo '</div></details><p class="cseo-help">站点地图：<a href="' . esc_url(Crolord_SEO_Discovery::sitemap_url()) . '" target="_blank" rel="noopener noreferrer">' . esc_html(Crolord_SEO_Discovery::sitemap_url()) . '</a></p></section></main>';
-        echo '<aside><div class="cseo-card cseo-preview"><span class="cseo-eyebrow">搜索展示预览</span><div class="cseo-result-site"><img alt="" src="' . esc_url(get_site_icon_url(64)) . '"><div><strong data-result="site">' . esc_html($s['site_name']) . '</strong><span>' . esc_html(home_url('/')) . '</span></div></div><div class="cseo-result-title" data-result="title">' . esc_html($shown['title']) . '</div><p data-result="description">' . esc_html($shown['description']) . '</p><div class="cseo-result-sections">';
-        foreach ($rows as $row) { $editorial=Crolord_SEO_Editorial::describe($row,$s); echo '<div><strong>' . esc_html($row['name'] ?? '') . '</strong><span>' . esc_html($editorial['description']) . '</span></div>'; }
-        echo '</div><small>示意预览。标题、摘要、图标和栏目链接的最终展示由搜索引擎决定。</small></div><div class="cseo-card cseo-save"><button type="submit" class="button button-primary button-hero">保存并提交通知</button><p>网页标记立即生效。配置完成后，文章日常更新也会自动通知，无需再来点击。</p></div></aside></div></form></div>';
+        echo '<aside><div class="cseo-card cseo-preview"><span class="cseo-eyebrow">搜索展示预览</span><div class="cseo-result-site"><img alt="" data-brand-preview="icon" ' . ($search_icon ? 'src="' . esc_url($search_icon) . '"' : 'hidden') . '><div><strong data-result="site">' . esc_html($s['site_name']) . '</strong><span>' . esc_html(home_url('/')) . '</span></div></div>';
+        echo '<div class="cseo-result-summary"><div><div class="cseo-result-title" data-result="title">' . esc_html($shown['title']) . '</div><p data-result="description">' . esc_html($shown['description']) . '</p></div><img alt="首选图片" data-brand-preview="logo" ' . ($logo ? 'src="' . esc_url($logo) . '"' : 'hidden') . '></div><div class="cseo-result-sections">';
+        foreach ($rows as $i => $row) { $editorial=$editorial_rows[$i] ?? Crolord_SEO_Editorial::describe($row,$s); echo '<div><strong>' . esc_html($row['name'] ?? '') . '</strong><span>' . esc_html($editorial['description']) . '</span></div>'; }
+        echo '</div><small>示意预览。标题、摘要、图标和栏目链接的最终展示由搜索引擎决定。</small></div><div class="cseo-card cseo-save"><button type="submit" class="button button-primary button-hero">保存并提交通知</button><p>仅对白名单内符合公开条件的地址发出通知。</p></div></aside></div></form></div>';
     }
 
     public static function sanitized($input, $old, &$invalid) {
@@ -180,13 +219,13 @@ final class Crolord_SEO_Admin {
         if (!$s['home_title']) $s['home_title'] = $s['site_name'];
         $s['home_mode'] = !empty($input['home_auto']) ? 'auto' : 'custom';
         $s['home_description_auto'] = !empty($input[array_key_exists('home_description_mode_present', $input) ? 'home_description_auto' : 'home_auto']) ? 1 : 0;
-        foreach (array('logo_id','image_id','icon_id') as $key) {
-            $id = absint($input[$key] ?? 0);
-            if ($id && !wp_attachment_is_image($id)) { $invalid = true; continue; }
-            if ($key === 'icon_id' && $id) {
-                $meta = wp_get_attachment_metadata($id);
-                if (empty($meta['width']) || $meta['width'] !== ($meta['height'] ?? 0) || $meta['width'] < 48) { $invalid = true; continue; }
-            }
+        foreach (array('logo_id','icon_id','image_id') as $key) {
+            if (!array_key_exists($key, $input)) continue;
+            $value = $input[$key];
+            if (!is_scalar($value) || !preg_match('/^\d+$/D', (string) $value)) { $invalid = true; continue; }
+            $id = absint($value);
+            $image = $key === 'icon_id' ? Crolord_SEO_Core::icon_attachment($id) : Crolord_SEO_Core::attachment_image($id);
+            if ($id && !$image) { $invalid = true; continue; }
             $s[$key] = $id;
         }
         $s['sections'] = array();
@@ -195,10 +234,11 @@ final class Crolord_SEO_Admin {
             $name = Crolord_SEO_Core::text($row['name'] ?? '',80);
             if (strtolower($name) === 'journal') continue;
             if (!$name && empty($row['url'])) continue;
-            $url = Crolord_SEO_Core::local_url($row['url'] ?? '', true);
-            if (!$name || !$url || !Crolord_SEO_Core::public_url($url)) { $invalid = true; if (isset($old['sections'][$i])) $s['sections'][] = $old['sections'][$i]; continue; }
+            $url = Crolord_SEO_Core::local_url($row['url'] ?? '');
+            if (!$name || !$url || $url === home_url('/') || !in_array($url, Crolord_SEO_Core::canonical_urls(), true)) { $invalid = true; if (isset($old['sections'][$i])) $s['sections'][] = $old['sections'][$i]; continue; }
             $s['sections'][] = array('name'=>$name,'url'=>$url,'description'=>Crolord_SEO_Core::text($row['description'] ?? '',300),'title'=>Crolord_SEO_Core::text($row['title'] ?? '',150),'title_auto'=>!empty($row['title_auto']) ? 1 : 0,'description_auto'=>!empty($row['description_auto']) ? 1 : 0);
         }
+        $s['sections'] = Crolord_SEO_Core::section_rows($s['sections']);
         foreach (array('google','bing','baidu') as $engine) {
             $key = $engine . '_verification'; $value = $input[$key] ?? '';
             if (!is_string($value) || ($value !== '' && !preg_match('/^[A-Za-z0-9_=.:-]{1,200}$/D', $value))) { $invalid = true; continue; }
@@ -233,7 +273,7 @@ final class Crolord_SEO_Admin {
             }
         }
         $s['modified'] = time();
-        return $s;
+        return Crolord_SEO_Core::lock_home_copy($s);
     }
 
     public static function save() {
@@ -258,8 +298,8 @@ final class Crolord_SEO_Admin {
         elseif ($full) Crolord_SEO_Batches::enqueue_full();
         elseif ($manual) Crolord_SEO_Discovery::enqueue(array(home_url('/')));
         $processed = Crolord_SEO_Discovery::run();
-        ob_start(); self::status_markup(); $html = ob_get_clean();
-        wp_send_json_success(array('html'=>$html,'processed'=>(bool)$processed,'pending'=>Crolord_SEO_Batches::pending(),'next_due'=>Crolord_SEO_Batches::next_due()));
+        ob_start(); $snapshot = self::status_markup(); $html = ob_get_clean();
+        wp_send_json_success(array('html'=>$html,'processed'=>(bool)$processed,'pending'=>$snapshot['pending'],'next_due'=>$snapshot['next_due']));
     }
 
     public static function inspect_url() {

@@ -17,3 +17,117 @@
 .fnchat-server-fields > label > input:not([type="checkbox"]) { display: block; width: 100%; margin-top: 6px; }
 .fnchat-server-wide, .fnchat-server-enabled { grid-column: 1/-1; }
 @media (max-width: 600px) { .fnchat-server-fields { grid-template-columns: 1fr; } }
+
+.crolord-agent-admin .agent-profile-intro {
+    max-width: 780px;
+    margin: 24px 0 8px;
+    color: #646970;
+    line-height: 1.8;
+}
+.crolord-agent-admin .agent-profile {
+    max-width: 980px;
+}
+.crolord-agent-admin .agent-profile-field {
+    display: grid;
+    grid-template-columns: 152px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+    padding: 26px 0;
+    border-bottom: 1px solid #e4e5e7;
+}
+.crolord-agent-admin .agent-profile-field h2 {
+    margin: 6px 0 8px;
+    font-size: 18px;
+    line-height: 1.5;
+}
+.crolord-agent-admin .agent-profile-field .description {
+    max-width: 150px;
+    line-height: 1.7;
+}
+.crolord-agent-admin .agent-profile textarea {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    padding: 14px 16px;
+    border: 1px solid #d6d8db;
+    border-radius: 10px;
+    background: #fff;
+    color: #292b2d;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.85;
+    resize: vertical;
+}
+.crolord-agent-admin .agent-profile-shared {
+    margin-top: 20px;
+    color: #646970;
+}
+
+.echoes-settings-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    margin: 0 0 24px;
+}
+.echoes-settings-header h1 {
+    margin: 0;
+    padding: 0;
+    color: var(--ca-ink, #242424);
+    font-size: clamp(28px, 3vw, 36px);
+    font-weight: 600;
+    letter-spacing: -.035em;
+    line-height: 1.2;
+}
+.echoes-settings-header nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.echoes-settings > [data-echoes-account],
+.echoes-settings > [data-mcp-form],
+.echoes-settings [data-mcp-server] {
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0 0 20px;
+    padding: clamp(18px, 2.4vw, 28px);
+    border: 1px solid var(--ca-line, #e4e4e7);
+    border-radius: 14px;
+    background: var(--ca-surface, #fff);
+}
+.echoes-settings > [data-echoes-account] > h2 { margin-top: 0; }
+.echoes-settings [data-mcp-server] { background: var(--ca-wash, #f6f6f7); }
+.echoes-settings [data-mcp-server] legend { padding-inline: 6px; font-weight: 600; }
+.echoes-settings .form-table { margin-top: 0; }
+.echoes-settings .form-table tr + tr { border-top: 1px solid var(--ca-line, #e4e4e7); }
+.echoes-settings .form-table th { width: clamp(128px, 18%, 184px); }
+.echoes-settings [data-mcp-form] > h2 { margin: 24px 0 12px; }
+@media (max-width: 782px) {
+    .echoes-settings-header { margin-bottom: 18px; }
+    .echoes-settings .form-table th { width: auto; }
+}
+.crolord-agent-admin .agent-profile-shared summary {
+    padding-block: 6px;
+    cursor: pointer;
+}
+.crolord-agent-admin .agent-profile-shared textarea {
+    margin-top: 14px;
+}
+.crolord-agent-admin .agent-profile-enabled {
+    display: block;
+    margin-top: 16px;
+}
+@media (max-width: 780px) {
+    .crolord-agent-admin .agent-profile-field {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+        padding-block: 20px;
+    }
+    .crolord-agent-admin .agent-profile-field .description {
+        max-width: none;
+    }
+    .crolord-agent-admin .agent-profile textarea {
+        font-size: 16px;
+    }
+}

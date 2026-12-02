@@ -7,15 +7,11 @@ final class Crolord_SEO_Editorial {
 
     public static function boot() { add_action(self::EVENT,array(__CLASS__,'refresh_event')); }
     public static function slug($url) { $u=Crolord_SEO_Core::local_url($url); return $u?basename(trim((string)wp_parse_url($u,PHP_URL_PATH),'/')):''; }
-    public static function default_rows() {
-        $rows=array();
-        foreach(array('about'=>'About','wayfarer'=>'Wayfarer','boughs'=>'Boughs','markets'=>'Markets','keepsakes'=>'Keepsakes')as$slug=>$name){
-            $post=get_page_by_path($slug);
-            if($post&&Crolord_SEO_Core::public_post($post))$rows[]=array('name'=>$name,'url'=>get_permalink($post),'description'=>'','title'=>'','title_auto'=>1,'description_auto'=>1);
-        }
-        return $rows;
+    public static function schedule() {
+        if (Crolord_SEO_Core::uses_fixed_search_copy()) return;
+        if (!wp_next_scheduled(self::EVENT)) wp_schedule_single_event(time()+10,self::EVENT);
+        if (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON && !has_action('shutdown',array(__CLASS__,'refresh_event'))) add_action('shutdown',array(__CLASS__,'refresh_event'),90);
     }
-    public static function schedule() { if(!wp_next_scheduled(self::EVENT))wp_schedule_single_event(time()+10,self::EVENT);if(defined('DISABLE_WP_CRON')&&DISABLE_WP_CRON&&!has_action('shutdown',array(__CLASS__,'refresh_event')))add_action('shutdown',array(__CLASS__,'refresh_event'),90); }
     public static function words($text,$terms=array()) {
         // A shared vocabulary is matched against this page only; no topic is assigned by column name.
         $vocabulary=array('写代码','观光影','技术实践','城市漫步','旅行摄影','旅行见闻','日常记录','日常思考','开源项目','WordPress','云原生','AI','可观测','消息队列','OpenTelemetry','Kubernetes','Kafka','MCP','投资理财','市场观察','投资逻辑','市场手记','行情','复盘','长期之选','日常器物','生活器物','数码','极简','摄影','旅行','开源','工具','实践');
@@ -58,7 +54,7 @@ final class Crolord_SEO_Editorial {
         if(!$thought)return array();
         $summary=$thought;if(!$preferred)foreach($leads as$lead)if($lead!==$thought&&strpos($lead,$thought)===false){$summary.=' '.$lead;break;}
         $terms=array();$ids=array();
-        foreach(array_unique($links)as$link){$url=Crolord_SEO_Core::public_url(html_entity_decode($link,ENT_QUOTES|ENT_HTML5,'UTF-8'));if(!$url)continue;$id=url_to_postid($url);$post=$id?get_post($id):null;if(!$post||$post->post_type!=='post'||!Crolord_SEO_Core::public_post($post))continue;$ids[$id]=true;if(count($ids)>50)break;
+        foreach(array_unique($links)as$link){$url=Crolord_SEO_Core::local_url(html_entity_decode($link,ENT_QUOTES|ENT_HTML5,'UTF-8'));if(!$url)continue;$id=url_to_postid($url);$post=$id?get_post($id):null;if(!$post||$post->post_type!=='post'||!Crolord_SEO_Core::public_post($post))continue;$ids[$id]=true;if(count($ids)>50)break;
             $text.=' '.Crolord_SEO_Core::text($post->post_title.' '.$post->post_excerpt,500);
             if(function_exists('get_the_terms'))foreach(array('category','post_tag')as$taxonomy){$list=get_the_terms($id,$taxonomy);if(is_array($list))foreach($list as$term)if(!in_array(strtolower($term->name),$generic,true))$terms[]=$term->name;}
         }
@@ -66,13 +62,13 @@ final class Crolord_SEO_Editorial {
         return array('thought'=>$thought,'description'=>Crolord_SEO_Core::text($summary,120),'keywords'=>$keywords,'linked_posts'=>count($ids),'source_hash'=>hash('sha256',$text.'|'.$summary.'|'.wp_json_encode($keywords)));
     }
     public static function refresh($settings=null) {
-        if(Crolord_SEO_Core::conflict()||!get_option('blog_public'))return array('changed'=>array(),'failed'=>0);
+        if(Crolord_SEO_Core::uses_fixed_search_copy()||Crolord_SEO_Core::conflict()||!get_option('blog_public'))return array('changed'=>array(),'failed'=>0);
         $lock_name='crolord_seo_editorial_lock';$lock=array('until'=>time()+90,'nonce'=>wp_generate_uuid4());$existing=get_option($lock_name);
         if(is_array($existing)&&($existing['until']??0)<time())Crolord_SEO_Discovery::replace_row($lock_name,maybe_serialize($existing));
         if(!add_option($lock_name,$lock,'',false))return array('changed'=>array(),'failed'=>1);
         try{
         $s=$settings?:Crolord_SEO_Core::settings();$old=(array)get_option(self::OPTION,array());$next=$old;$changed=array();$failed=0;
-        foreach(Crolord_SEO_Core::sections($s)as$row){$url=Crolord_SEO_Core::public_url($row['url']);if(!$url)continue;
+        foreach(Crolord_SEO_Core::sections($s)as$row){$url=Crolord_SEO_Core::public_url($row['url']);if(!$url||$url===home_url('/echoes/'))continue;
             $response=wp_safe_remote_request($url,array('method'=>'GET','timeout'=>8,'redirection'=>0,'sslverify'=>true,'limit_response_size'=>524288,'cookies'=>array(),'headers'=>array('Cookie'=>'','Cache-Control'=>'no-cache','User-Agent'=>'Crolord-SEO-Editorial/'.CROLORD_SEO_VERSION)));
             $http=is_wp_error($response)?0:(int)wp_remote_retrieve_response_code($response);$parsed=$http===200?self::extract(wp_remote_retrieve_body($response),$row):array();
             if(!$parsed){$failed++;continue;}
@@ -84,12 +80,14 @@ final class Crolord_SEO_Editorial {
         }finally{Crolord_SEO_Discovery::replace_row($lock_name,maybe_serialize($lock));}
     }
     public static function refresh_event() {
+        if (Crolord_SEO_Core::uses_fixed_search_copy()) return;
         $s=Crolord_SEO_Core::settings();$urls=array();foreach(Crolord_SEO_Core::sections($s)as$row)$urls[]=Crolord_SEO_Core::public_url($row['url']);
         Crolord_SEO_Discovery::purge(array_filter($urls));$result=self::refresh($s);
         if($result['changed']){Crolord_SEO_Discovery::purge($result['changed']);Crolord_SEO_Discovery::enqueue(array_merge(array(home_url('/')),$result['changed']));}
     }
     public static function describe($row,$settings=null) {
         $s=$settings?:Crolord_SEO_Core::settings();$url=Crolord_SEO_Core::public_url($row['url']??'');$snapshots=(array)get_option(self::OPTION,array());$source=$url?($snapshots[$url]??array()):array();
+        if ($url === home_url('/echoes/')) $source = array('thought'=>'Echoes', 'description'=>Crolord_SEO_Core::ECHOES_DESCRIPTION);
         $page=$url?get_post(Crolord_SEO_Core::post_id($url)):null;
         if(!$source&&$page&&Crolord_SEO_Core::public_post($page)){$text=Crolord_SEO_Core::text($page->post_excerpt?:strip_shortcodes($page->post_content),300);$source=array('thought'=>Crolord_SEO_Core::text($page->post_title,100),'description'=>$text,'keywords'=>self::words($page->post_title.' '.$text));}
         $thought=Crolord_SEO_Core::text($source['thought']??$row['name']??'',80);$keywords=array_slice((array)($source['keywords']??array()),0,6);

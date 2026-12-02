@@ -7,7 +7,6 @@ function crolord_install_site() {
     foreach ($categories as $cat) if (!term_exists($cat[0], 'category')) wp_insert_term($cat[0], 'category', array('slug' => $cat[1], 'description' => $cat[2]));
     $faves = array(array('Life Style','life-style'), array('Personal','personal'), array('Workspace','workspace'), array('Gear','gear'));
     foreach ($faves as $term) if (!term_exists($term[0], 'fave_kind')) wp_insert_term($term[0], 'fave_kind', array('slug' => $term[1]));
-    fieldnotes_seed_demo_content();
     $pages = array('about' => array('About', 'templates/page-about.php'), 'archive' => array('Markets', 'templates/page-archive.php'), 'map' => array(fieldnotes_section_heading('map'), 'templates/page-map.php'), 'categories' => array(fieldnotes_section_heading('categories'), 'templates/page-categories.php'), 'faves' => array(fieldnotes_section_heading('faves'), 'templates/page-faves.php'), 'chatgpt' => array('Echoes', 'templates/page-chatgpt.php', '[fieldnotes_chatgpt]'));
     $page_ids = array();
     foreach ($pages as $slug => $page) {
@@ -28,58 +27,3 @@ function crolord_install_site() {
     }
     flush_rewrite_rules();
 }
-
-function fieldnotes_seed_demo_content() {
-    if (get_option('fieldnotes_demo_content_seeded')) return;
-    $existing = get_posts(array('post_type' => 'post', 'post_status' => 'publish', 'numberposts' => 2, 'fields' => 'ids'));
-    $hello_world_only = count($existing) === 1 && get_post_field('post_name', $existing[0]) === 'hello-world';
-    if (!empty($existing) && !$hello_world_only) {
-        update_option('fieldnotes_demo_content_seeded', 1);
-        return;
-    }
-    $samples = array(
-        array('把博客当作一间长期经营的小屋', 'notes', '2025-10-03', '这几年我越来越喜欢把博客当作一间慢慢打理的小屋。首页不必堆满功能，分类也不必追着热点调整。把读到的书、路过的城市、买过的东西和偶尔冒出的念头放在合适的位置，过一阵子再回来看看，日子就有了清楚的纹理。', '把博客当作一间长期经营的小屋'),
-        array('京都巷子里的雨后晚风', 'footprint', '2025-05-18', '雨停后，从鸭川旁边的小路慢慢往东走。石板路还留着潮湿的光，屋檐下的风铃偶尔响一声。没有赶着去下一个景点，只在街角找了家小店吃晚饭，才发现旅行里最舒服的时刻，常常是不需要做决定的时候。', 'demo-travel-kyoto'),
-        array('台北，在早餐店醒来', 'footprint', '2025-04-21', '早上七点走进巷口的早餐店，铁板上有煎蛋和吐司的香气。城市刚醒，机车从路口经过，老板熟练地问今天要不要加一杯豆浆。吃完沿着街区散步，才把时差和旅途的疲惫一点点放下。', 'demo-travel-taipei'),
-        array('在巴黎，把行程放慢一点', 'footprint', '2025-03-12', '巴黎的第二天没有安排博物馆清单。我在塞纳河边坐了一会儿，买了咖啡和面包，沿着小街看橱窗里的旧书与花束。城市的美并不总在明信片角度里，也在普通人下班回家时那种自然的从容里。', 'demo-travel-paris'),
-        array('阿姆斯特丹的自行车与运河', 'cities', '2025-02-26', '运河边的房子像一排安静的舞台布景，自行车则是城市真正的主角。跟着路口的铃声走，偶尔停下来看看水面和桥洞。天气忽晴忽雨，咖啡馆的窗子总是暖黄色，适合临时躲一阵再出发。', 'demo-travel-amsterdam'),
-        array('布拉格黄昏记', 'footprint', '2024-12-09', '傍晚从老城广场往河边走，屋顶的颜色渐渐沉下来。桥上的人很多，风也比白天冷。我们没有急着拍照，只在塔影里慢慢走，等河面亮起灯光后才回去。那一晚的红瓦和钟声，后来常常出现在记忆里。', 'demo-travel-prague'),
-        array('大阪街角的一碗乌冬', 'footprint', '2024-11-20', '大阪的街道适合边走边吃。中午躲进一家不太起眼的乌冬店，汤头清爽，桌面只有几种简单的调料。饭后沿着商店街继续往前，路过唱片行、花店和刚开门的小酒馆，觉得这座城的热闹也有很松弛的一面。', 'demo-travel-osaka'),
-        array('桌面留一点空白给正在做的事', 'minimalism', '2024-09-16', '整理桌面时，我会先把暂时不用的东西移出视线，再留下每天真的会碰到的几样。空白不是为了拍照，而是让手边的事情更容易开始。少买一点收纳盒，多观察哪些物品其实很久没有被使用，反而更有效。', '桌面留一点空白给正在做的事'),
-        array('一台轻便相机带来的散步习惯', 'reviews', '2024-07-08', '轻便相机没有让我拍出更多照片，却让我更愿意带着它出门。沿着熟悉街区走一圈，观察光怎么落在墙面和树叶上。照片未必要发出来，能提醒自己那天确实停下来认真看过，就已经足够。', '一台轻便相机带来的散步习惯'),
-        array('长期主义也可以从每周半小时开始', 'long-termism', '2024-05-11', '长期计划听起来很大，落实到生活里往往只是固定的一小段时间。每周留半小时读书、整理账目或写几行字，慢慢就会形成自己的节奏。做得少一些没关系，关键是下次还愿意回来继续。', '长期主义也可以从每周半小时开始'),
-        array('收拾行李时，我只带真正会用的东西', 'lifestyle', '2024-03-02', '旅行行李越少，临出门前的心情越轻。现在我会先写下每天确定会用的东西，再为天气和意外留一点余地。那些只因为“也许会用到”而塞进去的物件，大多数时候都可以留在家里。', '收拾行李时，我只带真正会用的东西'),
-        array('城市漫步：从一条没有目的的路开始', 'cities', '2024-01-14', '给自己一小时，不导航、不赶路，从一个平时不会下车的地铁站开始走。小店的招牌、窗台上的植物和公园里晒太阳的人，会让熟悉的城市显出另一面。回家时记下路线，下次可以再从这里继续。', '城市漫步：从一条没有目的的路开始')
-    );
-    foreach ($samples as $sample) {
-        if (get_page_by_path($sample[4], OBJECT, 'post')) continue;
-        $term = get_term_by('slug', $sample[1], 'category');
-        if (!$term) $term = get_term_by('slug', 'cities', 'category');
-        $post_id = wp_insert_post(array(
-            'post_type' => 'post', 'post_status' => 'publish', 'post_title' => $sample[0],
-            'post_name' => $sample[4], 'post_date' => $sample[2] . ' 09:00:00',
-            'post_content' => '<p>' . esc_html($sample[3]) . '</p>',
-            'post_excerpt' => $sample[3], 'post_category' => $term ? array((int) $term->term_id) : array(),
-            'comment_status' => 'open'
-        ));
-    }
-    $fave_items = array(
-        array('一册耐写的随身笔记本', 'Personal', '纸张不反光，尺寸适合放进外套口袋。用来记旅行路线、临时想法和需要稍后处理的小事。'),
-        array('桌面阅读灯', 'Workspace', '光线柔和，亮度调节简单。晚上读书时只照亮手边一小块区域，桌面看起来也不显拥挤。'),
-        array('轻便随身相机', 'Gear', '适合日常散步和短途旅行的相机配置。体积小、启动快，让记录生活这件事变得没有负担。'),
-        array('可以每天用的陶杯', 'Life Style', '杯口顺手，容量不大不小。早晨泡茶或下午喝咖啡时，拿起它就知道该暂停几分钟。'),
-        array('旅行收纳袋', 'Gear', '简单分装充电线、药品和洗漱用品。颜色容易辨认，落在行李箱里也不需要翻找很久。'),
-        array('一把顺手的机械键盘', 'Workspace', '键程清晰，长时间写作时手指比较放松。布局尽量简单，让注意力留在文字本身。'),
-        array('散步时听的轻量耳机', 'Gear', '佩戴稳定，通勤时可以听播客，走到公园之后也能很快收进小包里。'),
-        array('周末做早餐的小托盘', 'Life Style', '木质托盘让简单的早餐更方便端取。吃完擦一下就能收好，不需要特别讲究的仪式。')
-    );
-    foreach ($fave_items as $item) {
-        $existing_fave = get_page_by_title($item[0], OBJECT, 'journal_fave');
-        if ($existing_fave) continue;
-        $fave_id = wp_insert_post(array('post_type' => 'journal_fave', 'post_status' => 'publish', 'post_title' => $item[0], 'post_excerpt' => $item[2], 'post_content' => '<p>' . esc_html($item[2]) . '</p>'));
-        $kind = get_term_by('name', $item[1], 'fave_kind');
-        if ($fave_id && $kind) wp_set_object_terms($fave_id, array((int) $kind->term_id), 'fave_kind');
-    }
-    update_option('fieldnotes_demo_content_seeded', 1);
-}
-

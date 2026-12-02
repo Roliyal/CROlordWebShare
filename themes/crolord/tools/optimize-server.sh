@@ -69,7 +69,7 @@ echo 'Apache 校验通过，已平滑重载。静态资源缓存 7 天；请求�
 [[ -z "$CROLORD_BACKUP" ]] || echo "配置备份：$CROLORD_BACKUP"
 echo "回退：恢复该备份；首次应用则删除 $CROLORD_TARGET，再执行 $CROLORD_CTL -t 与 $CROLORD_CTL graceful。"
 if command -v curl >/dev/null 2>&1; then
- if curl --silent --show-error --compressed --connect-timeout 5 --max-time 20 -D "$CROLORD_TEMP/headers" -o /dev/null 'https://roliyal.com/wp-content/themes/crolord/assets/css/home.min.css?ver=2.4.5'; then
+ if curl --silent --show-error --compressed --connect-timeout 5 --max-time 20 -D "$CROLORD_TEMP/headers" -o /dev/null 'https://roliyal.com/wp-content/themes/crolord/assets/css/home.min.css'; then
   awk 'tolower($0) ~ /^(http\/|content-encoding:|cache-control:|vary:)/ {gsub(/\r/,"");print}' "$CROLORD_TEMP/headers"
   echo '以上为公网资源响应，请确认 HTTP 200、Cache-Control 与压缩标头；前置网关也可能改写响应。'
  else echo 'Apache 已完成校验与重载；本机未能验证公网响应，请在浏览器检查缓存与压缩。'; fi

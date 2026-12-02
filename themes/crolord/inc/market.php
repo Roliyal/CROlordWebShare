@@ -34,11 +34,11 @@ function fieldnotes_market_provider($symbol, $period, $adjust, $provider) {
     $periods = array('day' => 101, 'week' => 102, 'month' => 103);
     if (!isset($periods[$period]) || !in_array($adjust, array('qfq', 'none'), true)) return new WP_Error('invalid_period', 'K 线周期或复权方式无效。');
     if ($provider === 'tencent') {
-        $url = add_query_arg('param', $symbol['tencent'] . ',' . $period . ',,,120,' . ($adjust === 'qfq' ? 'qfq' : ''), 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get');
+        $url = add_query_arg('param', $symbol['tencent'] . ',' . $period . ',,,320,' . ($adjust === 'qfq' ? 'qfq' : ''), 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get');
     } else {
         $url = add_query_arg(array('secid' => $symbol['secid'], 'klt' => $periods[$period], 'fqt' => $adjust === 'qfq' ? 1 : 0, 'beg' => '19900101', 'end' => '20500101', 'lmt' => 320, 'fields1' => 'f1,f2,f3,f4,f5,f6', 'fields2' => 'f51,f52,f53,f54,f55,f56'), 'https://push2his.eastmoney.com/api/qt/stock/kline/get');
     }
-    $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 0, 'sslverify' => true, 'limit_response_size' => 1048576, 'headers' => array('Accept' => 'application/json', 'User-Agent' => 'Mozilla/5.0')));
+    $response = wp_remote_get($url, array('timeout' => 6, 'redirection' => 0, 'sslverify' => true, 'limit_response_size' => 1048576, 'headers' => array('Accept' => 'application/json', 'User-Agent' => 'Mozilla/5.0')));
     if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) return new WP_Error('market_unavailable', '暂时无法取得行情，请稍后重试。');
     $json = json_decode(wp_remote_retrieve_body($response), true);
     if (!is_array($json)) return new WP_Error('invalid_data', '行情服务没有返回有效数据。');
@@ -46,14 +46,17 @@ function fieldnotes_market_provider($symbol, $period, $adjust, $provider) {
         if (($json['code'] ?? -1) !== 0 || !is_array($json['data'][$symbol['tencent']] ?? null)) return new WP_Error('symbol_unavailable', '没有取得这只股票的历史行情，请核对代码。');
         $item = $json['data'][$symbol['tencent']];
         $rows = $item[($adjust === 'qfq' ? 'qfq' : '') . $period] ?? null;
-        // When no adjustment exists, the provider uses the unadjusted key.
-        if (!$rows && $adjust === 'qfq') $rows = $item[$period] ?? null;
+        // The Shanghai Composite has no share adjustment. Use the plain period for this index.
+        if (!$rows && $adjust === 'qfq' && $symbol['canonical'] === 'SH000001') $rows = $item[$period] ?? null;
         $quote = $item['qt'][$symbol['tencent']] ?? array();
         if (isset($quote[2]) && (string) $quote[2] !== $symbol['code']) return new WP_Error('symbol_mismatch', '行情返回的股票代码不匹配。');
         $name = isset($quote[1]) && is_string($quote[1]) ? sanitize_text_field($quote[1]) : $symbol['canonical'];
     } else {
         $item = $json['data'] ?? null;
-        if (!is_array($item) || (string) ($item['code'] ?? '') !== $symbol['code']) return new WP_Error('symbol_unavailable', '没有取得这只股票的历史行情，请核对代码。');
+        if (!is_array($item) || (string) ($item['code'] ?? '') !== $symbol['code']
+            || (string) ($item['market'] ?? '') !== $symbol['secid'][0]) {
+            return new WP_Error('symbol_unavailable', '行情返回的代码或市场不匹配。');
+        }
         $name = is_string($item['name'] ?? null) ? sanitize_text_field($item['name']) : $symbol['canonical'];
         $rows = $item['klines'] ?? null;
     }
@@ -91,9 +94,19 @@ function fieldnotes_market_series($symbol, $period, $adjust) {
     try {
         foreach (array('tencent', 'eastmoney') as $provider) {
             $result = fieldnotes_market_provider($symbol, $period, $adjust, $provider);
-            if (!is_wp_error($result)) { set_transient($key, $result, DAY_IN_SECONDS); return $result; }
+            if (is_wp_error($result)) continue;
+            if (is_array($cached)) {
+                $last_cached = end($cached['bars']);
+                $last_new = end($result['bars']);
+                if (($last_cached['date'] ?? '') > ($last_new['date'] ?? '')) {
+                    $result = new WP_Error('market_older', '行情服务尚未返回比缓存更新的 K 线。');
+                    continue;
+                }
+            }
+            set_transient($key, $result, WEEK_IN_SECONDS);
+            return $result;
         }
-        if (is_array($cached) && ($cached['fetched_at'] ?? 0) >= time() - DAY_IN_SECONDS) { $cached['stale'] = true; return $cached; }
+        if (is_array($cached) && ($cached['fetched_at'] ?? 0) >= time() - WEEK_IN_SECONDS) { $cached['stale'] = true; return $cached; }
         return $result;
     } finally { delete_option($lock); }
 }
@@ -107,10 +120,21 @@ function fieldnotes_market_ajax() {
     if (!in_array($period, array('minute', 'day', 'week', 'month'), true) || !in_array($adjust, array('qfq', 'none'), true)) wp_send_json_error(array('code' => 'invalid_period', 'message' => '行情参数无效。'), 400);
     $result = fieldnotes_market_series($symbol, $period, $adjust);
     if (is_wp_error($result)) wp_send_json_error(array('code' => $result->get_error_code(), 'message' => $result->get_error_message()), 502);
+    if ($period === 'day') {
+        nocache_headers();
+        $result['trade_marks'] = apply_filters('fieldnotes_market_trade_marks', array(), $symbol);
+    }
     wp_send_json_success($result);
 }
 add_action('wp_ajax_fieldnotes_market', 'fieldnotes_market_ajax');
 add_action('wp_ajax_nopriv_fieldnotes_market', 'fieldnotes_market_ajax');
+
+function fieldnotes_market_note_thumbnail($post) {
+    $fallback = get_template_directory_uri() . '/assets/photos/studio-notes-card.webp';
+    if ($post->post_password !== '') return $fallback;
+    $featured = get_the_post_thumbnail_url($post, 'medium');
+    return $featured ?: esc_url_raw(apply_filters('fieldnotes_market_note_thumbnail', $fallback, $post));
+}
 
 function fieldnotes_market_notes_data($symbol = null, $page = 1) {
     $term = fieldnotes_boughs_term('investing');
@@ -125,7 +149,17 @@ function fieldnotes_market_notes_data($symbol = null, $page = 1) {
         if (post_password_required($post)) {
             $excerpt = '这篇记录有口令保护。';
         } else $excerpt = wp_trim_words(wp_strip_all_tags(get_the_excerpt($post)), 38, '…');
-        $out['posts'][] = array('title' => get_the_title($post), 'url' => get_permalink($post), 'date' => get_the_date('Y.m.d', $post), 'iso_date' => get_the_date('c', $post), 'excerpt' => $excerpt, 'symbol' => (string) get_post_meta($post->ID, '_fieldnotes_stock_code', true), 'sample' => (bool) get_post_meta($post->ID, '_fieldnotes_sample_key', true));
+        $out['posts'][] = array(
+            'title' => get_the_title($post),
+            'url' => get_permalink($post),
+            'date' => get_the_date('Y.m.d', $post),
+            'iso_date' => get_the_date('c', $post),
+            'excerpt' => $excerpt,
+            'thumbnail' => fieldnotes_market_note_thumbnail($post),
+            'prefetch' => crolord_public_article($post),
+            'symbol' => (string) get_post_meta($post->ID, '_fieldnotes_stock_code', true),
+            'sample' => (bool) get_post_meta($post->ID, '_fieldnotes_sample_key', true),
+        );
     }
     if ($out['posts']) $out['latest'] = $out['posts'][0]['date'];
     return $out;
@@ -157,18 +191,3 @@ function fieldnotes_market_save_meta($post_id) {
     if ($term) wp_set_post_categories($post_id, array((int) $term->term_id), false);
 }
 add_action('save_post_post', 'fieldnotes_market_save_meta', 30);
-
-function fieldnotes_market_save_note() {
-    if (!current_user_can('edit_posts')) wp_die('请登录具有写作权限的账号。', '', array('response' => 403));
-    check_admin_referer('fieldnotes_market_note');
-    $symbol = fieldnotes_market_symbol(isset($_POST['stock']) && is_string($_POST['stock']) ? wp_unslash($_POST['stock']) : '');
-    $title = isset($_POST['note_title']) && is_string($_POST['note_title']) ? sanitize_text_field(wp_unslash($_POST['note_title'])) : '';
-    $content = isset($_POST['note_content']) && is_string($_POST['note_content']) ? wp_kses_post(wp_unslash($_POST['note_content'])) : '';
-    if (is_wp_error($symbol) || trim($title) === '' || trim($content) === '' || strlen($title) > 600 || strlen($content) > 100000) wp_die('请填写有效的股票代码、标题与正文。', '', array('response' => 400));
-    $term = fieldnotes_boughs_term('investing');
-    if (!$term) wp_die('栏目正在整理，请稍后重试。', '', array('response' => 503));
-    $id = wp_insert_post(array('post_type' => 'post', 'post_status' => 'draft', 'post_author' => get_current_user_id(), 'post_title' => $title, 'post_content' => wpautop($content), 'post_category' => array((int) $term->term_id), 'meta_input' => array('_fieldnotes_stock_code' => $symbol['canonical'])), true);
-    if (is_wp_error($id)) wp_die('草稿未能保存，请重试。', '', array('response' => 503));
-    wp_safe_redirect(get_edit_post_link($id, 'raw')); exit;
-}
-add_action('admin_post_fieldnotes_market_note', 'fieldnotes_market_save_note');

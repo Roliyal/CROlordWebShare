@@ -4,10 +4,10 @@ if (!defined('ABSPATH')) exit;
 
 function fieldnotes_boughs_sections() {
     return array(
-        'cities' => array('name' => '城市漫步', 'description' => '城市的片刻，日常的回声。', 'intro' => '沿着街巷走走，记下那些想停留的片刻。', 'topics' => array('心情随笔', '城市观察', '生活片段'), 'image' => 'kyoto-rain.webp'),
-        'works' => array('name' => 'Boughs', 'description' => '主题、插件、开源项目与最佳实践。', 'intro' => '', 'topics' => array('WordPress', '开源项目', '最佳实践'), 'image' => 'studio-notes.webp'),
-        'investing' => array('name' => '投资理财', 'description' => '观察市场，也记录每一次判断。', 'intro' => '把价格的变化与自己的思考放在同一页。看图、写下依据，再在时间里回看。', 'topics' => array('历史 K 线', '观察记录', '判断与复盘'), 'image' => 'studio-notes.webp'),
-        'minimalism' => array('name' => '败家极简', 'description' => '生活里，那些安静而可靠的小选择。', 'intro' => '买过、用过，也认真取舍过。留下适合自己的器物，让日常更轻一点。', 'topics' => array('Keepsakes', '长期使用', '选择与取舍'), 'image' => 'studio-notes.webp'),
+        'cities' => array('name' => 'Wayfarer', 'description' => '城市的片刻，日常的回声。', 'intro' => '沿着街巷走走，记下那些想停留的片刻。', 'topics' => array('心情随笔', '城市观察', '生活片段')),
+        'works' => array('name' => 'Boughs', 'description' => '主题、插件、开源项目与最佳实践。', 'intro' => '', 'topics' => array('WordPress', '开源项目', '最佳实践')),
+        'investing' => array('name' => 'Markets', 'description' => '观察市场，也记录每一次判断。', 'intro' => '把价格的变化与自己的思考放在同一页。看图、写下依据，再在时间里回看。', 'topics' => array('历史 K 线', '观察记录', '判断与复盘')),
+        'minimalism' => array('name' => 'Keepsakes', 'description' => '生活里，那些安静而可靠的小选择。', 'intro' => '买过、用过，也认真取舍过。留下适合自己的器物，让日常更轻一点。', 'topics' => array('Keepsakes', '长期使用', '选择与取舍')),
     );
 }
 
@@ -71,8 +71,10 @@ function fieldnotes_boughs_assets() {
     wp_enqueue_style('fieldnotes-collections', get_template_directory_uri() . '/assets/css/collections.min.css', array('fieldnotes-editorial'), FIELDNOTES_VERSION);
     if ($key === 'investing') {
         wp_enqueue_style('fieldnotes-market', get_template_directory_uri() . '/assets/css/market.min.css', array('fieldnotes-collections'), FIELDNOTES_VERSION);
+        wp_enqueue_style('fieldnotes-market-holdings', get_template_directory_uri() . '/assets/css/market-holdings.css', array('fieldnotes-market'), FIELDNOTES_VERSION);
         wp_enqueue_script('fieldnotes-indicators', get_template_directory_uri() . '/assets/js/indicators.min.js', array(), FIELDNOTES_VERSION, true);
         wp_enqueue_script('fieldnotes-market', get_template_directory_uri() . '/assets/js/market.min.js', array('fieldnotes-indicators'), FIELDNOTES_VERSION, true);
+        wp_enqueue_script('fieldnotes-market-holdings', get_template_directory_uri() . '/assets/js/market-holdings.js', array(), FIELDNOTES_VERSION, true);
         wp_localize_script('fieldnotes-market', 'fieldnotesMarket', array('ajaxUrl' => admin_url('admin-ajax.php', 'relative')));
     }
 }
@@ -105,7 +107,7 @@ function fieldnotes_boughs_tools_page() {
             require_once __DIR__ . '/media-audit.php';
             crolord_media_audit_page();
         }
-        $pages = array('首页' => home_url('/'), '地图' => fieldnotes_section_url('map'), 'Echoes' => fieldnotes_section_url('chatgpt'));
+        $pages = array('首页' => home_url('/'), 'Wayfarer' => fieldnotes_section_url('map'), 'Echoes' => fieldnotes_section_url('chatgpt'));
         $latest = get_posts(array('post_type' => 'post', 'post_status' => 'publish', 'numberposts' => 1, 'fields' => 'ids', 'no_found_rows' => true));
         if ($latest) $pages['最新文章'] = get_permalink($latest[0]);
         echo '<details><summary>性能检查</summary><p>';
@@ -115,6 +117,7 @@ function fieldnotes_boughs_tools_page() {
         }
         echo '</p></details>';
     }
+    crolord_about_admin_contact();
     echo '</div>';
 }
 
@@ -164,10 +167,10 @@ function fieldnotes_practice_topics() {
 /** Monochrome symbols share the navigation's fine line weight. */
 function fieldnotes_practice_topic_icon($slug = '') {
     $paths = array(
-        'ai' => '<rect x="5" y="5" width="14" height="14" rx="4"/><path d="M9 1.5V4m6-2.5V4M9 20v2.5M15 20v2.5M1.5 9H4m-2.5 6H4M20 9h2.5M20 15h2.5M9 15v-4l3-2 3 2v4M9 12.5h6"/>',
-        'cloud-native' => '<path d="M6.2 18.5a4.7 4.7 0 0 1-.5-9.4 6.4 6.4 0 0 1 12-1.2 5.3 5.3 0 0 1 .1 10.6Z"/><path d="m9 12 3 3 3-3M12 15V9"/>',
-        'observability' => '<path d="M2.5 12S5.9 6 12 6s9.5 6 9.5 6-3.4 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/>',
-        'message-queue' => '<rect x="3" y="4" width="5" height="4" rx="1"/><rect x="3" y="10" width="5" height="4" rx="1"/><rect x="3" y="16" width="5" height="4" rx="1"/><path d="M11 6h10M11 12h10M11 18h10"/>',
+        'ai' => '<path d="M12 2.8c.8 4.6 3 6.8 7.1 7.7-4.1.8-6.3 3-7.1 7.3-.8-4.3-3-6.5-7.1-7.3 4.1-.9 6.3-3.1 7.1-7.7Z"/><path d="M19 15.2c.3 1.6 1.2 2.5 2.8 2.9-1.6.3-2.5 1.2-2.8 2.8-.3-1.6-1.2-2.5-2.8-2.8 1.6-.4 2.5-1.3 2.8-2.9ZM5 3.8v3.6M3.2 5.6h3.6"/>',
+        'cloud-native' => '<path d="M5.9 18a4.4 4.4 0 0 1-.5-8.7 6.3 6.3 0 0 1 11.9-1 4.9 4.9 0 0 1 .6 9.7H5.9Z"/><path d="M12 18v3m-3-7 3-3 3 3m-3-3v5"/>',
+        'observability' => '<rect x="3" y="4" width="18" height="14" rx="4"/><path d="M6 11h3l1.8-3 2.2 5.5 1.7-2.5H18m-8.5 10h5"/>',
+        'message-queue' => '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="M7 9h10M7 12h7m-7 3h4m5-1 1.5 1.5L19 14"/>',
         '' => '<path d="M6 3.5h9l3 3V20H6Z"/><path d="M14.5 3.5V7H18M9 11h6M9 15h6"/>',
     );
     return '<svg class="fn-topic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . ($paths[$slug] ?? $paths['']) . '</svg>';

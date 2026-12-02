@@ -2,7 +2,7 @@
 if (!defined('ABSPATH')) { exit; }
 final class Crolord_Publisher_Diagnostics {
     public static function boot() {
-        foreach (array('account','environment','images','preview','enqueue','recover','run') as $action) {
+        foreach (array('environment', 'images', 'preview', 'enqueue', 'recover', 'run') as $action) {
             add_action('wp_ajax_crolord_publisher_' . $action, array(__CLASS__, $action));
         }
     }
@@ -15,10 +15,6 @@ final class Crolord_Publisher_Diagnostics {
         $id=absint($_POST['post']??0); $post=get_post($id);
         if (!$post || $post->post_type!=='post' || !current_user_can('edit_post',$id)) { wp_send_json_error(array('message'=>'没有此文章的编辑权限。'),403); }
         return $post;
-    }
-    public static function account() {
-        self::authorize(true);
-        wp_send_json_error(array('message'=>'旧平台 API 检测已移除。请使用 Publisher 中的 Buffer 账号连接。'),410);
     }
     public static function environment() {
         self::authorize(true);
@@ -70,6 +66,15 @@ final class Crolord_Publisher_Diagnostics {
                 foreach($result['platform_images']['xiaohongshu']as&$picture){$picture['url']=wp_get_attachment_image_url($picture['id'],'medium_large')?:$picture['url'];}unset($picture);
             }
             if(in_array('douyin',$selection['platforms'],true)){$result['douyin']=array('title'=>($selection['douyin_title']??'')?:$result['title'],'body'=>Crolord_Publisher_Douyin::description($post,$selection,$result['url']),'problem'=>Crolord_Publisher_Douyin::secondary(Crolord_Publisher_Douyin::config())?Crolord_Publisher_Douyin::SECONDARY_MESSAGE:'');}
+            if (in_array('moments', $selection['platforms'], true)) {
+                try {
+                    $p = Crolord_Publisher_Moments_Sync::plan($post, $selection, (int) $selection['requested_by']);
+                    $result['moments'] = array('type' => Crolord_Publisher_Moments_Sync::LABELS[$p['format']], 'text' => $p['text'],
+                        'media' => array_values(array_filter(array_map('wp_get_attachment_url', $p['image_ids'] ?? array()))),
+                        'video' => empty($p['video_id']) ? '' : wp_get_attachment_url($p['video_id']),
+                        'cover' => empty($p['cover_id']) ? '' : wp_get_attachment_image_url($p['cover_id'], 'thumbnail'));
+                } catch (Throwable $e) { $result['moments'] = array('problem' => $e->getMessage()); }
+            }
             wp_send_json_success($result);
         }catch(Throwable $e){wp_send_json_error(array('message'=>$e->getMessage()),400);}
     }
@@ -96,13 +101,13 @@ final class Crolord_Publisher_Diagnostics {
     }
     public static function run() {
         self::authorize();$job=Crolord_Publisher_Admin::authorize_job(absint($_POST['job']??0));
+        if ($job['state'] === 'expired') { wp_send_json_error(array('message' => '任务已自动清理。'), 410); }
         if ($job['platform'] === 'wechat') { wp_send_json_error(array('message'=>Crolord_Publisher_Wechat_History::unavailable()->get_error_message()),410); }
         if(in_array($job['state'],array('succeeded','xhs_recorded','manual_ready','manual_recorded','cancelled'),true)){wp_send_json_success(array('state'=>$job['state'],'done'=>true,'message'=>'任务已结束，未再次发送。'));}
         if(!in_array($job['state'],array('queued','scheduled','external_pending'),true)||(int)$job['available']>time()){wp_send_json_error(array('message'=>'任务正在运行、尚未到时或需要先处理失败/待核对状态。'),409);}
         
         Crolord_Publisher::tick((int)$job['id']);$fresh=Crolord_Publisher_Store::get($job['id']);
-        $payload = json_decode($fresh['payload'], true) ?: array();
-        
+        if ($fresh['state'] === 'expired') { wp_send_json_error(array('message' => '任务已自动清理。'), 410); }
         wp_send_json_success(array('state'=>$fresh['state'],'done'=>$fresh['state']!=='queued','message'=>$fresh['error_text']?:($fresh['state']==='xhs_recorded'?'创作中心已收录同一篇笔记；完整详情尚未核验，未重新发表。':(Crolord_Publisher_Admin::states()[$fresh['state']]??$fresh['state']))));
     }
 }

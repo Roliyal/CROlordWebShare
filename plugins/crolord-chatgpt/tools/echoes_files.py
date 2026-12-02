@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 
 LIMIT = 2 * 1024 * 1024
 TEXT_LIMIT = 100000
-EXTENSIONS = {"txt", "md", "csv", "tsv", "json", "log", "pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "webp", "gif"}
+EXTENSIONS = {"txt", "md", "csv", "tsv", "json", "log", "pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "webp", "gif", "svg"}
 
 
 def identity(value, length=64):
@@ -179,6 +179,27 @@ class FileStore:
                 path.write_bytes(data)
                 os.chmod(path, 0o600)
                 record.update(kind="image", mime=mime)
+            elif extension == 'svg':
+                if len(data) > 128 * 1024 or re.search(br'<!\s*(?:DOCTYPE|ENTITY)\b', data, re.I) or b'\x00' in data:
+                    raise ValueError('SVG 需要小于 128 KB，并且使用普通的矢量图形。')
+                try:
+                    svg = ET.fromstring(data)
+                except ET.ParseError:
+                    raise ValueError('SVG 无法解析，请从绘图工具重新导出。') from None
+                namespace = '{http://www.w3.org/2000/svg}'
+                allowed = {'svg', 'g', 'path', 'rect', 'line', 'circle', 'ellipse', 'polyline', 'polygon', 'title', 'desc', 'text', 'tspan'}
+                if svg.tag not in ('svg', namespace + 'svg') or not svg.get('viewBox') or any(
+                    node.tag.removeprefix(namespace) not in allowed or any(re.search(r'url\s*\(', value, re.I) for value in node.attrib.values())
+                    for node in svg.iter()
+                ):
+                    raise ValueError('当前 SVG 含有外部引用或未支持的效果，请导出为纯矢量路径或 PNG。')
+                ET.register_namespace('', namespace[1:-1])
+                data = ET.tostring(svg, encoding='utf-8')
+                if len(data) > 128 * 1024:
+                    raise ValueError('SVG 需要小于 128 KB。')
+                path.write_bytes(data)
+                os.chmod(path, 0o600)
+                record.update(kind='vector', mime='image/svg+xml')
             else:
                 if extension == "pdf":
                     if not data.startswith(b"%PDF-"):
@@ -227,6 +248,20 @@ class FileStore:
             raise ValueError("附件已过期或不属于本次访问，请重新上传。")
         return json.loads(path.read_text())
 
+    def article_image(self, owner, identifier, limit):
+        record = self.get(owner, identifier)
+        if record['kind'] != 'image' or record['size'] > limit:
+            raise ValueError('本站媒体工具只接受符合大小上限的原始图片。')
+        data = (self.folder(owner) / (identifier + '.data')).read_bytes()
+        if len(data) > limit:
+            raise ValueError('图片超过站点媒体上传上限。')
+        return record, data
+
+    def article_vector(self, owner, identifier):
+        if self.get(owner, identifier)['kind'] != 'vector':
+            raise ValueError('架构图引用需要本次真实上传的 SVG 附件。')
+        return (self.folder(owner) / (identifier + '.data')).read_bytes()
+
     def inputs(self, owner, identifiers):
         items, text_size = [], 0
         image_size=0
@@ -241,6 +276,8 @@ class FileStore:
                 if image_size>16*1048576:raise ValueError("图片上下文超过 16 MB，请拆分发送。")
                 items.append({"type": "text", "text": "图片附件：" + record["name"] + "（ID: " + identifier + "）"})
                 items.append({"type": "image", "url": "data:" + record["mime"] + ";base64," + base64.b64encode(data).decode()})
+            elif record['kind'] == 'vector':
+                items.append({'type': 'text', 'text': 'SVG 架构图：' + record['name'] + '。附件 ID ' + identifier + '。写入原图请用 [roliyal_diagram attachment="' + identifier + '"]。'})
             else:
                 text_size += len(record["text"])
                 if text_size > 160000:

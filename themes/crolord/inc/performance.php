@@ -18,13 +18,22 @@ function crolord_defer_scripts() {
 add_action('wp_enqueue_scripts', 'crolord_defer_scripts', 120);
 
 function crolord_asset_file_version($src, $handle) {
+    static $versions = null;
     if (!is_string($src) || !preg_match('/^(?:fieldnotes-|fntm-|crolord-keepsakes-)/', $handle)) return $src;
-    $bases = array(get_template_directory_uri() => get_template_directory(), plugins_url() => WP_PLUGIN_DIR);
+    $theme_url = get_template_directory_uri();
+    $bases = array($theme_url => get_template_directory(), plugins_url() => WP_PLUGIN_DIR);
     foreach ($bases as $url => $directory) {
         $prefix = trailingslashit($url);
         if (strpos($src, $prefix) !== 0) continue;
         $relative = wp_parse_url(substr($src, strlen($prefix)), PHP_URL_PATH);
         if (!is_string($relative) || strpos($relative, '..') !== false || !preg_match('/\.(?:css|js)$/i', $relative)) return $src;
+        if ($url === $theme_url) {
+            if ($versions === null) {
+                $manifest = __DIR__ . '/asset-versions.php';
+                $versions = is_readable($manifest) ? (array) require $manifest : array();
+            }
+            if (isset($versions[$relative])) return add_query_arg('ver', $versions[$relative], $src);
+        }
         $file = trailingslashit($directory) . $relative;
         $version = crolord_request_value('asset:' . $file, function () use ($file) { return is_file($file) ? filemtime($file) : false; });
         return $version ? add_query_arg('ver', (string) $version, $src) : $src;
@@ -38,8 +47,16 @@ function crolord_first_visit_assets_enabled() {
     return !is_admin() && !is_customize_preview() && get_stylesheet() === get_template()
         && !(defined('CROLORD_FULL_STYLES') && CROLORD_FULL_STYLES);
 }
+function crolord_public_article($post = null) {
+    $post = get_post($post);
+    return $post instanceof WP_Post && $post->post_type === 'post'
+        && $post->post_status === 'publish' && $post->post_password === '';
+}
+function crolord_article_prefetch_attribute($post = null) {
+    return crolord_public_article($post) ? ' data-crolord-article="true"' : '';
+}
 function crolord_first_visit_page() {
-    return crolord_first_visit_assets_enabled() && (is_front_page() || is_page_template(array(
+    return crolord_first_visit_assets_enabled() && (is_front_page() || crolord_plain_conversation_page() || is_page_template(array(
         'templates/page-about.php', 'templates/page-archive.php', 'templates/page-map.php',
         'templates/page-categories.php', 'templates/page-faves.php',
     )));
@@ -54,33 +71,18 @@ function crolord_section_styles_enabled() {
         && crolord_plain_app_page()
         && is_readable(get_template_directory() . '/assets/css/section.min.css');
 }
-function crolord_inline_map_style() {
-    return crolord_request_value('inline-map-style', function () {
-        if (!defined('FNTM_DIR') || !defined('FNTM_URL')) return array();
-        $file = FNTM_DIR . 'assets/map.min.css';
-        if (!is_readable($file) || !filesize($file) || filesize($file) > 49152) return array();
-        $css = file_get_contents($file); $safe = is_string($css) && !preg_match('~</style|@import~i', $css);
-        if ($safe) $css = preg_replace_callback('~url\s*\(\s*([^)]*)\)~i', function ($match) use (&$safe) {
-            $reference = trim($match[1], " \t\n\r\0\x0B\"'");
-            if ($reference === '#default#VML' || strpos($reference, 'data:image/') === 0) return $match[0];
-            if (!preg_match('~^vendor/leaflet/images/(?:layers(?:-2x)?|marker-icon)\.png$~', $reference)) {
-                $safe = false; return $match[0];
-            }
-            return 'url("' . esc_url(FNTM_URL . 'assets/' . $reference) . '")';
-        }, $css);
-        return $safe && is_string($css) ? array('href' => FNTM_URL . 'assets/map.min.css', 'css' => $css) : array();
-    });
-}
 function crolord_first_paint_styles() {
     return crolord_request_value('first-paint-styles', function () {
-        if (!crolord_first_visit_page()) return array();
+        if (!crolord_first_visit_assets_enabled() || (!is_front_page() && !crolord_plain_conversation_page())) return array();
         $styles = array();
         $bytes = 0;
-        $base = is_front_page() ? 'home' : (crolord_section_styles_enabled() ? 'section' : 'core');
+        // Reading and section pages share external assets across navigations.
+        $base = is_front_page() ? 'home' : 'conversation';
         $files = array('fieldnotes-style' => $base,
             'fieldnotes-fields' => 'fields', 'fieldnotes-collections' => 'collections',
             'fieldnotes-motion' => 'motion', 'fieldnotes-catalog' => 'catalog',
-            'fieldnotes-market' => 'market', 'fieldnotes-keepsakes' => 'keepsakes');
+            'fieldnotes-market' => 'market', 'fieldnotes-keepsakes' => 'keepsakes',
+            'fieldnotes-article-actions' => 'article-actions');
         foreach ($files as $handle => $name) {
             if (!wp_style_is($handle, 'enqueued')) continue;
             $relative = '/assets/css/' . $name . '.min.css';
@@ -97,12 +99,6 @@ function crolord_first_paint_styles() {
             }
             $styles[$handle] = array('href' => get_template_directory_uri() . $relative, 'css' => $css);
             $bytes += strlen($css);
-        }
-        // The map's small stylesheet is on the critical path on a cold visit.
-        // Rebase only its bundled Leaflet icons; unknown URL forms stay external.
-        if (is_page_template('templates/page-map.php') && wp_style_is('fntm-front', 'enqueued')) {
-            $map = crolord_inline_map_style();
-            if ($map && $bytes + strlen($map['css']) <= 163840) $styles['fntm-front'] = $map;
         }
         return $styles;
     });
@@ -142,88 +138,50 @@ function crolord_first_visit_script_tag($html, $handle, $src) {
 }
 add_filter('script_loader_tag', 'crolord_first_visit_script_tag', 30, 3);
 
-function crolord_navigation_theme_asset($name, $type = 'css') {
-    $relative = '/assets/' . $type . '/' . $name . '.min.' . $type;
-    if (!is_file(get_template_directory() . $relative)) return '';
-    $url = add_query_arg('ver', FIELDNOTES_VERSION, get_template_directory_uri() . $relative);
-    return crolord_asset_file_version($url, 'fieldnotes-style');
-}
-function crolord_navigation_plugin_asset($plugin, $asset, $handle, $version = '') {
-    // Start with exactly the same URL and version as the plugin's enqueue call.
-    // An unversioned warm-up is a different HTTP-cache key from the real asset.
-    if ($plugin === 'crolord-comment-tools' && defined('FCT_URL') && defined('FCT_VERSION')) {
-        $url = FCT_URL . $asset; $version = $version ?: FCT_VERSION;
-    } elseif ($plugin === 'crolord-map' && defined('FNTM_URL') && defined('FNTM_VERSION')) {
-        $url = FNTM_URL . $asset; $version = $version ?: FNTM_VERSION;
-    } elseif ($plugin === 'crolord-keepsakes' && defined('CROLORD_KEEPSAKES_VERSION')) {
-        $url = plugins_url($asset, WP_PLUGIN_DIR . '/crolord-keepsakes/crolord-keepsakes.php');
-        $version = $version ?: CROLORD_KEEPSAKES_VERSION;
-    } else return '';
-    return crolord_asset_file_version(add_query_arg('ver', $version, $url), $handle);
-}
 function crolord_navigation_manifest() {
     $urls = array(home_url('/'));
     $labels = array(__('首页', 'crolord'));
+    $render = array();
     foreach (array('about', 'archive', 'map', 'categories', 'faves') as $section) {
-        $urls[] = fieldnotes_section_url($section);
+        $page = fieldnotes_section_page($section);
+        if (!$page || $page->post_password !== '') continue;
+        $url = get_permalink($page);
+        $urls[] = $url;
         $labels[] = fieldnotes_section_label($section);
+        if (in_array($section, array('about', 'map', 'categories'), true)
+            && get_page_template_slug($page->ID) === 'templates/page-' . $section . '.php'
+            && crolord_page_content_empty($page)) {
+            $render[] = $url;
+        }
     }
     if (function_exists('crolord_profile_enabled') && crolord_profile_enabled()) {
         $args = array('crolord_profile' => '1', '_wpnonce' => wp_create_nonce('crolord_profile'));
         foreach ($urls as &$url) $url = add_query_arg($args, $url);
         unset($url);
     }
-    $inline_columns = crolord_first_visit_assets_enabled();
-    $destinations = array(
-        array(array('home', 'fields'), array(), array(), array()),
-        array(array('core', 'motion', 'fields'), array(), array('motion'), array()),
-        array(array('core', 'collections', 'market', 'fields'), array(array('crolord-comment-tools', 'assets/comment-tools.min.css', 'fieldnotes-comment-tools')), array('indicators', 'market'), array(array('crolord-comment-tools', 'assets/comment-tools.min.js', 'fieldnotes-comment-tools'))),
-        array(array('core', 'fields'), array(array('crolord-map', 'assets/map.min.css', 'fntm-front')), array(), array(
-            array('crolord-map', 'assets/vendor/leaflet/leaflet.js', 'fntm-leaflet', '1.9.4'),
-            array('crolord-map', 'assets/vendor/markercluster/leaflet.markercluster.js', 'fntm-cluster', '1.5.3'),
-            array('crolord-map', 'assets/world-atlas.min.js', 'fntm-atlas'),
-            array('crolord-map', 'assets/map.min.js', 'fntm-front'))),
-        array(array('core', 'collections', 'catalog', 'fields'), array(), array('motion'), array()),
-        array(array('core', 'collections', 'keepsakes', 'fields'), array(array('crolord-keepsakes', 'assets/flow.min.css', 'crolord-keepsakes-flow')), array(), array(array('crolord-keepsakes', 'assets/keepsakes.min.js', 'fieldnotes-keepsakes'))),
-    );
-    if ($inline_columns) {
-        foreach ($destinations as &$destination) $destination[0] = array();
-        if (crolord_inline_map_style()) $destinations[3][1] = array();
-    }
-    unset($destination);
-    $styles_by_url = array(); $scripts_by_url = array();
-    foreach ($destinations as $index => $destination) {
-        $styles = array(); $scripts = array();
-        foreach ($destination[0] as $name) {
-            $styles[] = crolord_navigation_theme_asset($name);
+    $assets = array();
+    if (is_front_page() && crolord_first_visit_assets_enabled()) {
+        foreach (array('section', 'fields') as $sheet) {
+            $assets[] = crolord_asset_file_version(get_template_directory_uri() . '/assets/css/' . $sheet . '.min.css', 'fieldnotes-style');
         }
-        foreach ($destination[1] as $asset) {
-            $styles[] = call_user_func_array('crolord_navigation_plugin_asset', $asset);
-        }
-        foreach ($destination[2] as $name) $scripts[] = crolord_navigation_theme_asset($name, 'js');
-        foreach ($destination[3] as $asset) $scripts[] = call_user_func_array('crolord_navigation_plugin_asset', $asset);
-        $styles_by_url[$urls[$index]] = array_values(array_unique(array_filter($styles)));
-        $scripts_by_url[$urls[$index]] = array_values(array_unique(array_filter($scripts)));
     }
-    return array('urls' => $urls, 'labels' => $labels, 'stylesByUrl' => $styles_by_url, 'scriptsByUrl' => $scripts_by_url);
+    return array('urls' => $urls, 'labels' => $labels, 'assets' => $assets, 'render' => $render,
+        'privatePage' => fieldnotes_is_echoes_page() || post_password_required());
 }
 add_action('wp_enqueue_scripts', function () {
     if (is_customize_preview() || !wp_script_is('fieldnotes-main', 'enqueued')) return;
     wp_localize_script('fieldnotes-main', 'fieldnotesNavigation', crolord_navigation_manifest());
 }, 125);
 
-function crolord_mobile_menu_styles() {
-    if (!is_front_page() || is_customize_preview() || !wp_script_is('fieldnotes-main', 'enqueued')) return;
-    if (crolord_first_visit_assets_enabled()) return;
-    $url = crolord_asset_file_version(get_template_directory_uri() . '/assets/css/core.min.css', 'fieldnotes-style');
-    $source = '(function(){"use strict";var done=false,connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;if(connection&&(connection.saveData||/^(slow-)?2g$/.test(connection.effectiveType||"")))return;function warm(){if(done||document.visibilityState==="hidden"||typeof fetch!=="function")return;done=true;fetch(' . wp_json_encode($url) . ',{credentials:"omit",cache:"force-cache",priority:"low"}).catch(function(){});}document.addEventListener("click",function(event){var button=event.target.closest&&event.target.closest(".menu-toggle");if(button&&button.getAttribute("aria-expanded")==="true")warm();});document.addEventListener("toggle",function(event){var menu=event.target;if(menu.matches&&menu.matches(".crolord-mobile-nav")&&menu.open)warm();},true);}());';
-    wp_add_inline_script('fieldnotes-main', $source);
-}
-add_action('wp_enqueue_scripts', 'crolord_mobile_menu_styles', 130);
-
 add_filter('wp_speculation_rules_href_exclude_paths', function ($paths) {
     $path = wp_parse_url(fieldnotes_section_url('chatgpt'), PHP_URL_PATH);
     if (is_string($path) && $path !== '/') $paths[] = rtrim($path, '/') . '/*';
+    if (!is_customize_preview()) {
+        foreach (crolord_navigation_manifest()['urls'] as $url) {
+            $path = wp_parse_url($url, PHP_URL_PATH);
+            if (is_string($path) && $path !== '') $paths[] = $path;
+        }
+    }
     return $paths;
 });
  
@@ -246,20 +204,94 @@ function crolord_inline_asset_style($handle,$relative,$dependencies) {
     $css=crolord_request_value('css:'.$relative,function()use($relative){return file_get_contents(get_template_directory().'/assets/css/'.$relative.'.min.css');});
     if(is_string($css))wp_add_inline_style($handle,$css);
 }
+add_action('wp_enqueue_scripts', static function () {
+    if (is_page_template('templates/page-map.php') && shortcode_exists('fieldnotes_travel_map')
+        && fieldnotes_wayfarer_trail_available()) {
+        crolord_inline_asset_style('crolord-wayfarer-trail', 'wayfarer-trail', array('fieldnotes-style'));
+    }
+}, 60);
  
 function crolord_home_hero_image() {
     $base=get_template_directory_uri().'/assets/photos/kyoto-rain';
-    $image = array('src'=>$base.'.webp','srcset'=>$base.'-480.webp 480w, '.$base.'-768.webp 768w, '.$base.'-1024.webp 1024w, '.$base.'.webp 1536w','sizes'=>'(max-width: 780px) calc(100vw - 48px), (max-width: 1200px) 50vw, 600px');
+    $image = array('src'=>$base.'.webp','srcset'=>$base.'-480.webp 480w, '.$base.'-768.webp 768w, '.$base.'-1024.webp 1024w, '.$base.'.webp 1536w','sizes'=>'(max-width: 780px) calc(100vw - 48px), (max-width: 1200px) 50vw, (min-width: 1600px) min(48vw, 880px), 600px');
     if (is_readable(get_template_directory() . '/assets/photos/kyoto-rain.avif')) {
         $image['avif'] = $base . '.avif';
         $image['avif_srcset'] = $base . '-480.avif 480w, ' . $base . '-768.avif 768w, ' . $base . '-1024.avif 1024w, ' . $base . '.avif 1536w';
     }
     return $image;
 }
+
+function crolord_bundled_photo_avif($url) {
+    $directory = '/assets/photos/';
+    $uri = get_template_directory_uri() . $directory;
+    if (strpos($url, $uri) !== 0) return array();
+    $file = substr($url, strlen($uri));
+    if (!preg_match('/^(kyoto-rain|coast-dawn|paris-rain|studio-notes)\.webp$/D', $file, $match)) return array();
+    $base = $match[1];
+    $variants = array(480 => '-480', 768 => '-768', 1024 => '-1024', 1536 => '');
+    $srcset = array();
+    foreach ($variants as $width => $suffix) {
+        $name = $base . $suffix . '.avif';
+        if (!is_readable(get_template_directory() . $directory . $name)) return array();
+        $srcset[] = $uri . $name . ' ' . $width . 'w';
+    }
+    return array('avif' => $uri . $base . '.avif', 'avif_srcset' => implode(', ', $srcset));
+}
+
+function crolord_home_travel_hero() {
+    return crolord_request_value(__FUNCTION__, function () {
+        $fallback = crolord_home_hero_image() + array(
+            'width' => 1536,
+            'height' => 1024,
+            'alt' => __('雨后的京都街巷与远处的塔影', 'crolord'),
+            'url' => '',
+        );
+        $posts = crolord_wayfarer_posts(1, true);
+        if (!$posts) return $fallback;
+
+        $post = $posts[0];
+        $title = wp_strip_all_tags(get_the_title($post)) ?: fieldnotes_section_label('map');
+        $hero = array(
+            'url' => get_permalink($post) ?: '',
+            'prefetch' => crolord_article_prefetch_attribute($post),
+            'title' => $title,
+            'alt' => $title,
+            'sizes' => $fallback['sizes'],
+        );
+        $attachment = get_post_thumbnail_id($post);
+        if ($attachment) {
+            $source = wp_get_attachment_image_src($attachment, 'large');
+            if ($source) {
+                $alt = trim(wp_strip_all_tags(get_post_meta($attachment, '_wp_attachment_image_alt', true)));
+                if ($alt !== '') $hero['alt'] = $alt;
+                $image_id = crolord_web_image_id($attachment) ?: $attachment;
+                return $hero + array(
+                    'src' => $source[0],
+                    'srcset' => wp_get_attachment_image_srcset($image_id, 'large'),
+                    'width' => $source[1],
+                    'height' => $source[2],
+                );
+            }
+        }
+
+        $source = fieldnotes_demo_image($post->ID);
+        if ($source === $fallback['src']) return $hero + $fallback;
+        return $hero + crolord_bundled_photo_avif($source) + array(
+            'src' => $source,
+            'srcset' => fieldnotes_demo_image_srcset($post->ID),
+            'width' => 1536,
+            'height' => 1024,
+        );
+    });
+}
+
 function crolord_preload_home_hero() {
-    if(!is_front_page())return;
-    $image=crolord_home_hero_image();
-    printf('<link rel="preload" as="image"%s href="%s" imagesrcset="%s" imagesizes="%s" fetchpriority="high">'."\n",isset($image['avif']) ? ' type="image/avif"' : '',esc_url($image['avif'] ?? $image['src']),esc_attr($image['avif_srcset'] ?? $image['srcset']),esc_attr($image['sizes']));
+    if (!is_front_page()) return;
+    $image = crolord_home_travel_hero();
+    $srcset = $image['avif_srcset'] ?? $image['srcset'];
+    $responsive = $srcset ? ' imagesrcset="' . esc_attr($srcset) . '" imagesizes="' . esc_attr($image['sizes']) . '"' : '';
+    printf('<link rel="preload" as="image"%s href="%s"%s fetchpriority="high">' . "\n",
+        isset($image['avif']) ? ' type="image/avif"' : '', esc_url($image['avif'] ?? $image['src']), $responsive);
 }
 add_action('wp_head','crolord_preload_home_hero',1);
 
@@ -310,15 +342,17 @@ add_action('admin_init', function () {
     update_option('crolord_license_retired_246', 1, false);
 }, 90);
 
-function crolord_plain_app_page() {
-    if (crolord_plain_conversation_page() || (function_exists('fieldnotes_market_board_request') && fieldnotes_market_board_request())) return true;
-    if (!is_singular('page') || !is_page_template(array('templates/page-about.php', 'templates/page-categories.php', 'templates/page-faves.php', 'templates/page-map.php'))) return false;
-    $post = get_queried_object();
-    if (!$post instanceof WP_Post) return false;
-    if (has_blocks($post->post_content)) return false;
+function crolord_page_content_empty($post) {
+    if (!$post instanceof WP_Post || has_blocks($post->post_content)) return false;
     $content = preg_replace('~<!--.*?-->~s', '', (string) $post->post_content);
     $content = preg_replace('~</?p\s*>|<br\s*/?>~i', '', $content);
     return trim($content) === '';
+}
+function crolord_plain_app_page() {
+    if (crolord_plain_conversation_page() || (function_exists('fieldnotes_market_board_request') && fieldnotes_market_board_request())) return true;
+    return is_singular('page')
+        && is_page_template(array('templates/page-about.php', 'templates/page-categories.php', 'templates/page-faves.php', 'templates/page-map.php'))
+        && crolord_page_content_empty(get_queried_object());
 }
 
 add_action('wp_enqueue_scripts', function () {
@@ -430,6 +464,73 @@ add_filter('wp_get_attachment_image_attributes', function ($attributes, $attachm
     return $attributes;
 }, 20, 3);
 
+function crolord_is_public_cache_url($url) {
+    if (!is_string($url) || strpbrk($url, '?#') !== false) return false;
+    $home = wp_parse_url(home_url('/'));
+    $parts = wp_parse_url($url);
+    return $parts && !isset($parts['user']) && !isset($parts['pass'])
+        && !empty($parts['host'])
+        && in_array($parts['scheme'] ?? '', array('http', 'https'), true)
+        && strtolower($parts['host']) === strtolower($home['host'] ?? '')
+        && $parts['scheme'] === ($home['scheme'] ?? '')
+        && ($parts['port'] ?? null) === ($home['port'] ?? null);
+}
+
+function crolord_public_cache_warmup_enabled() {
+    if (!defined('WP_CACHE') || !WP_CACHE || !function_exists('wpsc_delete_url_cache')) return false;
+    if (!empty($GLOBALS['cache_enabled'])) return true;
+    // A hostless CLI cron cannot serve HTML, even if the saved cache setting is enabled.
+    $config = $GLOBALS['wp_cache_config_file'] ?? '';
+    return wp_doing_cron() && function_exists('wp_cache_is_enabled')
+        && $config !== '' && is_readable($config)
+        && !get_option('gzipcompression') && wp_cache_is_enabled();
+}
+
+function crolord_schedule_public_cache_warmup() {
+    if (!crolord_public_cache_warmup_enabled() || wp_next_scheduled('crolord_warm_public_cache')) return;
+    wp_schedule_single_event(time(), 'crolord_warm_public_cache');
+}
+add_action('wp_cache_cleared', 'crolord_schedule_public_cache_warmup');
+add_action('wp_cache_gc', 'crolord_schedule_public_cache_warmup', 20);
+
+function crolord_warm_public_cache() {
+    if (!crolord_public_cache_warmup_enabled()) return;
+    $urls = array(home_url('/'));
+    foreach (array('about', 'archive', 'map', 'categories', 'faves') as $section) {
+        $page = fieldnotes_section_page($section);
+        if ($page && $page->post_password === '') $urls[] = get_permalink($page);
+    }
+    $result = array('time' => time(), 'responses' => array());
+    foreach (array_unique(array_filter($urls, 'crolord_is_public_cache_url')) as $url) {
+        $response = wp_safe_remote_get($url, array(
+            'timeout' => 4,
+            'redirection' => 0,
+            'headers' => array('Accept-Encoding' => 'gzip'),
+        ));
+        $path = wp_parse_url($url, PHP_URL_PATH) ?: '/';
+        $result['responses'][$path] = is_wp_error($response)
+            ? $response->get_error_code()
+            : (int) wp_remote_retrieve_response_code($response);
+    }
+    update_option('crolord_public_cache_warmup_result', $result, false);
+}
+add_action('crolord_warm_public_cache', 'crolord_warm_public_cache');
+
+add_filter('debug_information', function ($info) {
+    if (!current_user_can('manage_options') || !function_exists('wpsc_delete_url_cache')) return $info;
+    $next = wp_next_scheduled('crolord_warm_public_cache');
+    $last = get_option('crolord_public_cache_warmup_result', array());
+    $fields = array(
+        'next' => array('label' => '下次预热', 'value' => $next ? wp_date('Y-m-d H:i:s T', $next) : '等待缓存失效'),
+        'last' => array('label' => '上次预热', 'value' => !empty($last['time']) ? wp_date('Y-m-d H:i:s T', $last['time']) : '尚未运行'),
+    );
+    if (!empty($last['responses'])) {
+        $fields['responses'] = array('label' => '公开页面响应', 'value' => $last['responses']);
+    }
+    $info['crolord-public-cache'] = array('label' => 'Crolord 页面缓存', 'private' => true, 'fields' => $fields);
+    return $info;
+});
+
 function crolord_public_cache_dirty($urls = null) {
     if (!function_exists('wp_cache_clear_cache')) return;
     if (!isset($GLOBALS['crolord_public_cache_dirty'])) {
@@ -439,10 +540,7 @@ function crolord_public_cache_dirty($urls = null) {
     if ($urls === null) $GLOBALS['crolord_public_cache_dirty']['all'] = true;
     else foreach ((array) $urls as $url) {
         
-        $home = wp_parse_url(home_url('/'));
-        $parts = is_string($url) ? wp_parse_url($url) : false;
-        if (!$parts || !empty($parts['query']) || !empty($parts['fragment']) || !empty($parts['user']) || !empty($parts['pass'])) continue;
-        if (strtolower($parts['host'] ?? '') !== strtolower($home['host'] ?? '') || ($parts['scheme'] ?? '') !== ($home['scheme'] ?? '') || ($parts['port'] ?? null) !== ($home['port'] ?? null)) continue;
+        if (!crolord_is_public_cache_url($url)) continue;
         $GLOBALS['crolord_public_cache_dirty']['urls'][$url] = true;
     }
 }
@@ -456,13 +554,16 @@ function crolord_public_cache_flush() {
     $pending = $GLOBALS['crolord_public_cache_dirty'];
     unset($GLOBALS['crolord_public_cache_dirty']);
     if ($pending['all'] || !function_exists('wpsc_delete_url_cache')) wp_cache_clear_cache(is_multisite() ? get_current_blog_id() : 0);
-    else foreach (array_keys($pending['urls']) as $url) wpsc_delete_url_cache($url);
+    elseif ($pending['urls']) {
+        foreach (array_keys($pending['urls']) as $url) wpsc_delete_url_cache($url);
+        crolord_schedule_public_cache_warmup();
+    }
 }
 function crolord_public_cache_option($option) {
     
     if ($option === 'fntm_settings') { crolord_public_cache_sections(array('map')); return; }
     if ($option === 'crolord_keepsakes_settings') { crolord_public_cache_sections(array('faves')); return; }
-    $visible = array('sidebars_widgets', 'active_plugins', 'blogname', 'blogdescription', 'show_on_front', 'page_on_front', 'page_for_posts');
+    $visible = array('sidebars_widgets', 'active_plugins', 'blogname', 'blogdescription', 'show_on_front', 'page_on_front', 'page_for_posts', 'crolord_market_journal_footer');
     if (in_array($option, $visible, true) || $option === 'theme_mods_' . get_stylesheet() || strpos($option, 'widget_') === 0) crolord_public_cache_dirty();
 }
 foreach (array('added_option', 'updated_option', 'deleted_option') as $hook) add_action($hook, 'crolord_public_cache_option');
@@ -471,21 +572,26 @@ function crolord_public_cache_post($post_id, $post = null) {
     if (!$post || wp_is_post_revision($post_id)) return;
     if ($post->post_type === 'fntm_place') crolord_public_cache_sections(array('map'));
     elseif ($post->post_type === 'journal_fave') crolord_public_cache_sections(array('faves'));
-    elseif ($post->post_type === 'post' && $post->post_status === 'publish') crolord_public_cache_sections(array('about', 'map', 'categories'), true);
+    elseif ($post->post_type === 'post' && $post->post_status === 'publish') {
+        $sections = array('about', 'map', 'categories');
+        $markets = fieldnotes_boughs_term('investing');
+        if ($markets && has_category($markets->term_id, $post)) $sections[] = 'archive';
+        crolord_public_cache_sections($sections, true);
+    }
     elseif ($post->post_type === 'page' && $post->post_status === 'publish') crolord_public_cache_dirty();
     elseif ($post->post_type === 'attachment') crolord_public_cache_dirty();
 }
 add_action('save_post', 'crolord_public_cache_post', 100, 2);
 add_action('before_delete_post', 'crolord_public_cache_post', 100, 2);
 add_action('transition_post_status', function ($new, $old, $post) {
-    if ($new !== $old && $old === 'publish' && $post->post_type === 'post') crolord_public_cache_sections(array('about', 'map', 'categories'), true);
+    if ($new !== $old && $old === 'publish' && $post->post_type === 'post') crolord_public_cache_sections(array('about', 'map', 'categories', 'archive'), true);
     elseif ($new !== $old && $old === 'publish' && $post->post_type === 'page') crolord_public_cache_dirty();
 }, 100, 3);
 function crolord_public_cache_meta($meta_id, $post_id, $key) {
     $post = get_post($post_id);
     if (!$post || wp_is_post_revision($post_id)) return;
     if ($key === '_wp_page_template' || $key === '_wp_attachment_metadata' || $key === '_crolord_web_image') { crolord_public_cache_dirty(); return; }
-    if ($key === '_thumbnail_id' || strpos($key, '_fntm_') === 0 || ($post->post_type === 'journal_fave' && strpos($key, '_fieldnotes_') === 0)) {
+    if (in_array($key, array('_thumbnail_id', '_fn_boughs_170_image'), true) || strpos($key, '_fntm_') === 0 || ($post->post_type === 'journal_fave' && strpos($key, '_fieldnotes_') === 0)) {
         crolord_public_cache_post($post_id, $post);
         if ($post->post_status === 'publish') crolord_public_cache_dirty(array(get_permalink($post_id)));
     }

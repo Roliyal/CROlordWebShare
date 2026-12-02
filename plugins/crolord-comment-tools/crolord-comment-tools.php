@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Comment-tools
  * Description: 用一句回应，让文字有回声。
- * Version: 1.8.0
+ * Version: 1.9.16
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: issac
@@ -26,11 +26,12 @@ if (!$crolord_legacy_active) {
 define('FCT_FILE', __FILE__);
 define('FCT_DIR', plugin_dir_path(__FILE__));
 define('FCT_URL', plugin_dir_url(__FILE__));
-define('FCT_VERSION', '1.8.0');
+define('FCT_VERSION', '1.9.16');
 
 require_once FCT_DIR . 'includes/avatars.php';
 require_once FCT_DIR . 'includes/avatar-cache.php';
 require_once FCT_DIR . 'includes/moderation.php';
+require_once FCT_DIR . 'includes/comment-code.php';
 
 function fct_avatars() {
     static $by_locale = array();
@@ -49,16 +50,21 @@ function fct_avatars() {
 }
 
 function fct_enqueue_assets() {
-    if (!is_singular() || (!comments_open() && !get_comments_number())) return;
+    if (!is_singular()) return;
     if (in_array(get_option('stylesheet'), array('crolord', 'fieldnotes-journal'), true) && !is_singular('post') && !(function_exists('fieldnotes_market_board_request') && fieldnotes_market_board_request())) return;
+    $accepts_comments = comments_open();
+    if (!$accepts_comments && !get_comments_number()) return;
     wp_enqueue_style('fieldnotes-comment-tools', FCT_URL . 'assets/comment-tools.min.css', array(), FCT_VERSION);
     wp_enqueue_script('fieldnotes-comment-tools', FCT_URL . 'assets/comment-tools.min.js', array(), FCT_VERSION, true);
+    if (!$accepts_comments) return;
     wp_localize_script('fieldnotes-comment-tools', 'fctAvatarConfig', array(
         'ajaxUrl' => wp_make_link_relative(admin_url('admin-ajax.php')),
         'nonce' => wp_create_nonce('fct_avatar_lookup'),
-        // One compact catalog; picker controls are built only when opened.
+        // Picker controls are built only when opened.
         'emojiBaseUrl' => FCT_URL . 'assets/emoji/',
         'emojiGroups' => fct_emoji_groups(),
+        'legacyEmoji' => fct_legacy_emojis(),
+        'codePatterns' => fct_code_patterns(),
         'messages' => array(
             'idle' => __('头像，随邮箱而来。', 'crolord-comment-tools'),
             'idleNote' => __('填写邮箱后，会自动匹配 Gravatar。', 'crolord-comment-tools'),
@@ -66,13 +72,22 @@ function fct_enqueue_assets() {
             'loadingNote' => __('稍等片刻，也可以继续写下想法。', 'crolord-comment-tools'),
             'found' => __('已使用邮箱头像', 'crolord-comment-tools'),
             'foundNote' => __('无需另外选择头像。', 'crolord-comment-tools'),
-            'missing' => __('选一枚喜欢的头像', 'crolord-comment-tools'),
-            'missingNote' => __('这个邮箱还没有公开头像，也可以保留默认选择。', 'crolord-comment-tools'),
-            'unavailable' => __('头像可随邮箱同步', 'crolord-comment-tools'),
-            'unavailableNote' => __('暂未确认头像，留言不受影响。', 'crolord-comment-tools'),
-            'fallback' => __('本次使用备用头像', 'crolord-comment-tools'),
-            'fallbackNote' => __('更换邮箱后，会重新匹配 Gravatar。', 'crolord-comment-tools'),
+            'missing' => __('已使用随机头像', 'crolord-comment-tools'),
+            'missingNote' => __('这个邮箱还没有公开头像，可以自行更换。', 'crolord-comment-tools'),
+            'unavailable' => __('暂时使用随机头像', 'crolord-comment-tools'),
+            'unavailableNote' => __('稍后可重新匹配邮箱头像。', 'crolord-comment-tools'),
+            'fallback' => __('已选择头像', 'crolord-comment-tools'),
+            'fallbackNote' => __('可以随时换回自动头像。', 'crolord-comment-tools'),
+            'avatarChoose' => __('选择头像', 'crolord-comment-tools'),
+            'avatarDone' => __('完成', 'crolord-comment-tools'),
+            'avatarReset' => __('使用自动头像', 'crolord-comment-tools'),
+            'avatarRetry' => __('重新匹配', 'crolord-comment-tools'),
             'cachedNote' => __('已使用本站保存的邮箱头像。', 'crolord-comment-tools'),
+            'authorRequired' => __('怎么称呼你？', 'crolord-comment-tools'),
+            'authorInvalid' => __('称呼稍长了些，可以写短一点。', 'crolord-comment-tools'),
+            'emailRequired' => __('留个邮箱，方便回信。', 'crolord-comment-tools'),
+            'emailInvalid' => __('再核对一下邮箱。', 'crolord-comment-tools'),
+            'commentRequired' => __('写下一句，再送出。', 'crolord-comment-tools'),
         ),
     ));
 }
@@ -106,21 +121,23 @@ add_filter('comment_form_defaults', 'fct_comment_defaults', 20);
 
 function fct_avatar_picker_markup() {
     $avatars = fct_avatars();
-    $saved = isset($_COOKIE['fieldnotes_comment_avatar']) ? sanitize_key(wp_unslash($_COOKIE['fieldnotes_comment_avatar'])) : 'traveler';
-    $has_saved_avatar = isset($_COOKIE['fieldnotes_comment_avatar']) && isset($avatars[$saved]) && $saved !== 'gravatar';
-    if (!isset($avatars[$saved]) || $saved === 'gravatar') $saved = 'traveler';
+    $saved = fct_local_avatar_key(wp_unslash($_COOKIE['fieldnotes_comment_avatar_choice'] ?? ''));
+    $logged_in = is_user_logged_in();
+    $email = $logged_in ? wp_get_current_user()->user_email : (wp_get_current_commenter()['comment_author_email'] ?? '');
+    $automatic = fct_automatic_avatar_key($email);
+    $preview = FCT_URL . fct_local_avatar_file($saved ?: $automatic);
     $options = '';
     foreach ($avatars as $key => $avatar) {
         if ($key === 'gravatar') continue;
         $checked = $saved === $key;
         $options .= '<label class="fct-avatar-option' . ($checked ? ' is-selected' : '') . '"><input type="radio" name="fieldnotes_avatar_fallback" value="' . esc_attr($key) . '"' . checked($checked, true, false) . '><img src="' . esc_url(FCT_URL . 'assets/avatars/' . $avatar[1]) . '" alt="" width="44" height="44" loading="lazy"><span>' . esc_html($avatar[0]) . '</span></label>';
     }
-    $identity_button = is_user_logged_in() ? '' : '<button class="fct-identity-edit" type="button" aria-label="' . esc_attr__('修改昵称和邮箱', 'crolord-comment-tools') . '" aria-expanded="true" hidden>' . esc_html__('修改资料', 'crolord-comment-tools') . '</button>';
-    $markup = '<div class="fct-avatar-profile" data-fct-selected="' . ($has_saved_avatar ? '1' : '0') . '" data-fct-account="' . (is_user_logged_in() ? '1' : '0') . '" data-state="idle"><input type="hidden" name="fieldnotes_avatar" value="gravatar"><input type="hidden" name="fieldnotes_avatar_override" value="0">';
-    $markup .= '<div class="fct-avatar-summary"><img class="fct-avatar-preview" src="' . esc_url(FCT_URL . 'assets/avatars/avatar-placeholder.svg') . '" alt="" width="44" height="44" data-fct-default="' . esc_url(FCT_URL . 'assets/avatars/avatar-placeholder.svg') . '"><div class="fct-avatar-copy" role="status" aria-live="polite" aria-atomic="true"><p class="fct-avatar-status">' . esc_html__('头像，随邮箱而来。', 'crolord-comment-tools') . '</p><p class="fct-avatar-note">' . esc_html__('填写邮箱后，会自动匹配 Gravatar。', 'crolord-comment-tools') . '</p></div>' . $identity_button . '<div class="fct-avatar-actions" hidden><button class="fct-avatar-use-local" type="button" hidden>' . esc_html__('选择备用头像', 'crolord-comment-tools') . '</button><button class="fct-avatar-retry" type="button" hidden>' . esc_html__('重新匹配', 'crolord-comment-tools') . '</button></div></div>';
-    $markup .= '<fieldset class="fct-avatar-picker" hidden><legend>' . esc_html__('没有 Gravatar 时使用的头像', 'crolord-comment-tools') . '</legend><div class="fct-avatar-options">' . $options . '</div></fieldset>';
-    // With scripts disabled the server still gives an existing Gravatar priority.
-    $markup .= '<noscript><p class="fct-avatar-noscript">' . esc_html__('已有 Gravatar 会自动使用；没有时，可在下方选择头像。', 'crolord-comment-tools') . '</p><fieldset class="fct-avatar-picker"><legend>' . esc_html__('备用头像', 'crolord-comment-tools') . '</legend><div class="fct-avatar-options">' . str_replace('name="fieldnotes_avatar_fallback"', 'name="fieldnotes_avatar_noscript"', $options) . '</div></fieldset></noscript></div>';
+    $identity_button = $logged_in ? '' : '<button class="fct-identity-edit" type="button" aria-label="' . esc_attr__('修改昵称和邮箱', 'crolord-comment-tools') . '" aria-expanded="true" hidden>' . esc_html__('修改资料', 'crolord-comment-tools') . '</button>';
+    $markup = '<div class="fct-avatar-profile" data-fct-manual="' . esc_attr($saved) . '" data-fct-account="' . ($logged_in ? '1' : '0') . '" data-fct-verified-note="' . esc_attr__('已使用邮箱头像', 'crolord-comment-tools') . '" data-state="idle"><input type="hidden" name="fieldnotes_avatar" value="' . esc_attr($saved ?: 'gravatar') . '"><input type="hidden" name="fieldnotes_avatar_override" value="' . ($saved ? '1' : '0') . '">';
+    $markup .= '<div class="fct-avatar-summary"><img class="fct-avatar-preview" src="' . esc_url($preview) . '" alt="" width="44" height="44" data-fct-default="' . esc_url(FCT_URL . fct_local_avatar_file($automatic)) . '"><div class="fct-avatar-copy" role="status" aria-live="polite" aria-atomic="true"><p class="fct-avatar-status">' . esc_html__('头像，随邮箱而来。', 'crolord-comment-tools') . '</p><p class="fct-avatar-note">' . esc_html__('填写邮箱后，会自动匹配 Gravatar。', 'crolord-comment-tools') . '</p></div>' . $identity_button . '<div class="fct-avatar-actions" hidden><button class="fct-avatar-use-local" type="button" aria-expanded="false" hidden>' . esc_html__('选择头像', 'crolord-comment-tools') . '</button><button class="fct-avatar-retry" type="button" hidden>' . esc_html__('重新匹配', 'crolord-comment-tools') . '</button></div></div>';
+    $markup .= '<fieldset class="fct-avatar-picker" hidden><legend>' . esc_html__('选择头像', 'crolord-comment-tools') . '</legend><div class="fct-avatar-options">' . $options . '</div></fieldset>';
+    $noscript = '<label><input type="radio" name="fieldnotes_avatar_noscript" value="auto"' . checked($saved === '', true, false) . '> ' . esc_html__('使用自动头像', 'crolord-comment-tools') . '</label>';
+    $markup .= '<noscript><fieldset class="fct-avatar-picker"><legend>' . esc_html__('选择头像', 'crolord-comment-tools') . '</legend><div class="fct-avatar-options">' . $noscript . str_replace('name="fieldnotes_avatar_fallback"', 'name="fieldnotes_avatar_noscript"', $options) . '</div></fieldset></noscript></div>';
     return $markup;
 }
 
@@ -140,27 +157,6 @@ function fct_emoji_groups() {
     $locale = get_locale();
     if (isset($by_locale[$locale])) return $by_locale[$locale];
     return $by_locale[$locale] = array(
-        __('最新加入', 'crolord-comment-tools') => array(
-            'cracking-face' => array(__('裂纹脸', 'crolord-comment-tools'), 'cracking-face.svg'),
-            'thumb-left' => array(__('向左拇指', 'crolord-comment-tools'), 'thumb-left.svg'),
-            'thumb-left-light' => array(__('向左拇指 · 浅肤色', 'crolord-comment-tools'), 'thumb-left-light.svg'),
-            'thumb-left-medium-light' => array(__('向左拇指 · 中浅肤色', 'crolord-comment-tools'), 'thumb-left-medium-light.svg'),
-            'thumb-left-medium' => array(__('向左拇指 · 中等肤色', 'crolord-comment-tools'), 'thumb-left-medium.svg'),
-            'thumb-left-medium-dark' => array(__('向左拇指 · 中深肤色', 'crolord-comment-tools'), 'thumb-left-medium-dark.svg'),
-            'thumb-left-dark' => array(__('向左拇指 · 深肤色', 'crolord-comment-tools'), 'thumb-left-dark.svg'),
-            'thumb-right' => array(__('向右拇指', 'crolord-comment-tools'), 'thumb-right.svg'),
-            'thumb-right-light' => array(__('向右拇指 · 浅肤色', 'crolord-comment-tools'), 'thumb-right-light.svg'),
-            'thumb-right-medium-light' => array(__('向右拇指 · 中浅肤色', 'crolord-comment-tools'), 'thumb-right-medium-light.svg'),
-            'thumb-right-medium' => array(__('向右拇指 · 中等肤色', 'crolord-comment-tools'), 'thumb-right-medium.svg'),
-            'thumb-right-medium-dark' => array(__('向右拇指 · 中深肤色', 'crolord-comment-tools'), 'thumb-right-medium-dark.svg'),
-            'thumb-right-dark' => array(__('向右拇指 · 深肤色', 'crolord-comment-tools'), 'thumb-right-dark.svg'),
-            'monarch-butterfly' => array(__('帝王蝶', 'crolord-comment-tools'), 'monarch-butterfly.svg'),
-            'pickle' => array(__('酸黄瓜', 'crolord-comment-tools'), 'pickle.svg'),
-            'lighthouse' => array(__('灯塔', 'crolord-comment-tools'), 'lighthouse.svg'),
-            'meteor' => array(__('流星', 'crolord-comment-tools'), 'meteor.svg'),
-            'eraser' => array(__('橡皮擦', 'crolord-comment-tools'), 'eraser.svg'),
-            'net-with-handle' => array(__('带柄抄网', 'crolord-comment-tools'), 'net-with-handle.svg'),
-        ),
         __('常用表情', 'crolord-comment-tools') => array(
             'smile' => array(__('微笑', 'crolord-comment-tools'), 'smile.svg'),
             'grin' => array(__('露齿笑', 'crolord-comment-tools'), 'grin.svg'),
@@ -206,16 +202,40 @@ function fct_emoji_groups() {
     );
 }
 
+function fct_legacy_emojis() {
+    static $by_locale = array();
+    $locale = get_locale();
+    if (isset($by_locale[$locale])) return $by_locale[$locale];
+    // Saved comments and restored drafts can contain these emoji markers.
+    return $by_locale[$locale] = array(
+        'cracking-face' => array(__('裂纹脸', 'crolord-comment-tools'), 'cracking-face.svg'),
+        'thumb-left' => array(__('向左拇指', 'crolord-comment-tools'), 'thumb-left.svg'),
+        'thumb-left-light' => array(__('向左拇指 · 浅肤色', 'crolord-comment-tools'), 'thumb-left-light.svg'),
+        'thumb-left-medium-light' => array(__('向左拇指 · 中浅肤色', 'crolord-comment-tools'), 'thumb-left-medium-light.svg'),
+        'thumb-left-medium' => array(__('向左拇指 · 中等肤色', 'crolord-comment-tools'), 'thumb-left-medium.svg'),
+        'thumb-left-medium-dark' => array(__('向左拇指 · 中深肤色', 'crolord-comment-tools'), 'thumb-left-medium-dark.svg'),
+        'thumb-left-dark' => array(__('向左拇指 · 深肤色', 'crolord-comment-tools'), 'thumb-left-dark.svg'),
+        'thumb-right' => array(__('向右拇指', 'crolord-comment-tools'), 'thumb-right.svg'),
+        'thumb-right-light' => array(__('向右拇指 · 浅肤色', 'crolord-comment-tools'), 'thumb-right-light.svg'),
+        'thumb-right-medium-light' => array(__('向右拇指 · 中浅肤色', 'crolord-comment-tools'), 'thumb-right-medium-light.svg'),
+        'thumb-right-medium' => array(__('向右拇指 · 中等肤色', 'crolord-comment-tools'), 'thumb-right-medium.svg'),
+        'thumb-right-medium-dark' => array(__('向右拇指 · 中深肤色', 'crolord-comment-tools'), 'thumb-right-medium-dark.svg'),
+        'thumb-right-dark' => array(__('向右拇指 · 深肤色', 'crolord-comment-tools'), 'thumb-right-dark.svg'),
+        'monarch-butterfly' => array(__('帝王蝶', 'crolord-comment-tools'), 'monarch-butterfly.svg'),
+        'pickle' => array(__('酸黄瓜', 'crolord-comment-tools'), 'pickle.svg'),
+        'lighthouse' => array(__('灯塔', 'crolord-comment-tools'), 'lighthouse.svg'),
+        'meteor' => array(__('流星', 'crolord-comment-tools'), 'meteor.svg'),
+        'eraser' => array(__('橡皮擦', 'crolord-comment-tools'), 'eraser.svg'),
+        'net-with-handle' => array(__('带柄抄网', 'crolord-comment-tools'), 'net-with-handle.svg'),
+    );
+}
+
 function fct_emoji_catalog() {
     static $by_locale = array();
     $locale = get_locale();
     if (isset($by_locale[$locale])) return $by_locale[$locale];
-    $catalog = array();
-    foreach (fct_emoji_groups() as $group) {
-        foreach ($group as $slug => $emoji) {
-            $catalog[$slug] = $emoji;
-        }
-    }
+    $catalog = fct_legacy_emojis();
+    foreach (fct_emoji_groups() as $group) $catalog = $group + $catalog;
     return $by_locale[$locale] = $catalog;
 }
 
@@ -225,21 +245,35 @@ function fct_comment_emoji_picker($field) {
     $field = preg_replace('/<\/p>(\s*)$/i', '</div>$1', $field, 1);
     $picker_id = wp_unique_id('fct-emoji-picker-');
     $toolbar = '<div class="fct-comment-tools" hidden><button class="fct-emoji-toggle" type="button" aria-label="' . esc_attr__('插入图片表情', 'crolord-comment-tools') . '" aria-expanded="false" aria-controls="' . esc_attr($picker_id) . '"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M8.5 14.5c1.8 2 5.2 2 7 0" stroke-linecap="round"/><circle cx="9" cy="9.5" r=".8" fill="currentColor" stroke="none"/><circle cx="15" cy="9.5" r=".8" fill="currentColor" stroke="none"/></svg><span>' . esc_html__('表情', 'crolord-comment-tools') . '</span></button><div id="' . esc_attr($picker_id) . '" class="fct-emoji-picker" data-fct-lazy-picker="true" hidden role="group" aria-label="' . esc_attr__('选择一个表情图片', 'crolord-comment-tools') . '">';
-    $toolbar .= '</div></div>';
-    $editor = '<div id="' . esc_attr($picker_id . '-editor') . '" class="fct-emoji-editor" hidden contenteditable="true" role="textbox" aria-label="' . esc_attr__('评论内容', 'crolord-comment-tools') . '" aria-multiline="true" aria-required="true" data-placeholder="' . esc_attr__('写下此刻的想法…', 'crolord-comment-tools') . '"></div>';
+    $code_button = '<button class="fct-code-button" type="button" aria-label="' . esc_attr__('Code · 插入代码块', 'crolord-comment-tools') . '"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg><span>Code</span></button>';
+    $toolbar .= '</div>' . $code_button . '</div>';
+    $editor = '<div id="' . esc_attr($picker_id . '-editor') . '" class="fct-emoji-editor" hidden contenteditable="true" role="textbox" aria-label="' . esc_attr__('评论内容', 'crolord-comment-tools') . '" aria-multiline="true" aria-required="true" data-placeholder="' . esc_attr__('写点什么…', 'crolord-comment-tools') . '"></div>';
     return preg_replace_callback('/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/i', function ($matches) use ($toolbar, $editor) {
-        return '<div class="fct-composer-shell">' . $editor . '<textarea data-fct-source="true"' . $matches[1] . '>' . $matches[2] . '</textarea>' . $toolbar . '</div>';
+        $attributes = $matches[1];
+        if (!preg_match('/\splaceholder\s*=/i', $attributes)) {
+            $attributes .= ' placeholder="' . esc_attr__('写点什么…', 'crolord-comment-tools') . '"';
+        }
+        return '<div class="fct-composer-shell">' . $editor . '<textarea data-fct-source="true"' . $attributes . '>' . $matches[2] . '</textarea>' . $toolbar . '</div>';
     }, $field, 1);
 }
 add_filter('comment_form_field_comment', 'fct_comment_emoji_picker', 20);
+
+function fct_restore_verified_identity() {
+    if (is_user_logged_in() || !wp_script_is('fieldnotes-comment-tools', 'enqueued')) return;
+    static $script;
+    if ($script === null) $script = file_get_contents(FCT_DIR . 'assets/restore-profile.js');
+    if ($script) wp_print_inline_script_tag($script);
+}
+add_action('comment_form_top', 'fct_restore_verified_identity');
 
 function fct_render_comment_emoji_images($comment_text, $comment = null, $args = array()) {
     // Almost all comments are plain text: avoid catalog/regex work for them.
     if (strpos($comment_text, '[[fct_emoji:') === false) return $comment_text;
     $catalog = fct_emoji_catalog();
-    return preg_replace_callback('/\[\[fct_emoji:([a-z0-9-]+)\]\]/', function ($matches) use ($catalog) {
-        if (!isset($catalog[$matches[1]])) return esc_html($matches[0]);
-        $emoji = $catalog[$matches[1]];
+    return preg_replace_callback('~<(pre|code)\b[^>]*>[\s\S]*?</\1\s*>|\[\[fct_emoji:([a-z0-9-]+)\]\]~i', function ($matches) use ($catalog) {
+        if (!empty($matches[1])) return $matches[0];
+        if (!isset($catalog[$matches[2]])) return esc_html($matches[0]);
+        $emoji = $catalog[$matches[2]];
         $src = FCT_URL . 'assets/emoji/' . $emoji[1];
         return '<img class="fct-inline-emoji" src="' . esc_url($src) . '" alt="' . esc_attr($emoji[0]) . '" width="24" height="24" loading="lazy">';
     }, $comment_text);
@@ -253,7 +287,7 @@ function fct_require_guest_name_email($commentdata) {
     $email = isset($_POST['email']) && is_string($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
     if ($author === '' || $email === '' || !is_email($email)) {
         wp_die(
-            esc_html__('请填写昵称和有效邮箱后再提交评论。', 'crolord-comment-tools'),
+            $author === '' ? esc_html__('怎么称呼你？', 'crolord-comment-tools') : esc_html__('再核对一下邮箱。', 'crolord-comment-tools'),
             esc_html__('评论信息不完整', 'crolord-comment-tools'),
             array('response' => 400, 'back_link' => true)
         );
@@ -266,27 +300,14 @@ add_filter('preprocess_comment', 'fct_require_guest_name_email', 5);
 
 function fct_save_avatar_choice($comment_id, $approved, $commentdata) {
     if (!empty($commentdata['comment_type']) && $commentdata['comment_type'] !== 'comment') return;
-    $avatar = isset($_POST['fieldnotes_avatar']) && is_string($_POST['fieldnotes_avatar']) ? sanitize_key(wp_unslash($_POST['fieldnotes_avatar'])) : 'gravatar';
-    $avatars = fct_avatars();
-    if (!isset($avatars[$avatar])) $avatar = 'gravatar';
-    $fallback = isset($_POST['fieldnotes_avatar_noscript']) ? $_POST['fieldnotes_avatar_noscript'] : (isset($_POST['fieldnotes_avatar_fallback']) ? $_POST['fieldnotes_avatar_fallback'] : $avatar);
-    $fallback = is_string($fallback) ? sanitize_key(wp_unslash($fallback)) : '';
-    $local = isset($avatars[$fallback]) && $fallback !== 'gravatar';
-    $explicit = isset($_POST['fieldnotes_avatar_override']) && $_POST['fieldnotes_avatar_override'] === '1';
-    if ($local && $explicit) {
-        // This is an explicit backup choice, never an automatic replacement.
-        $avatar = $fallback;
-    } elseif ($local) {
-        $email = isset($commentdata['comment_author_email']) ? $commentdata['comment_author_email'] : '';
-        $lookup = fct_gravatar_lookup($email);
-        $avatar = $lookup['status'] === 'missing' ? $fallback : 'gravatar';
-    } else {
-        // The default email-avatar submission does not wait on an external call.
-        $avatar = 'gravatar';
-    }
+    $avatar = fct_avatar_posted_choice($_POST);
+    if ($avatar === '') return;
+
     add_comment_meta($comment_id, '_fct_avatar', $avatar, true);
     if (!headers_sent()) {
-        setcookie('fieldnotes_comment_avatar', $avatar, time() + YEAR_IN_SECONDS, COOKIEPATH ? COOKIEPATH : '/', COOKIE_DOMAIN, is_ssl(), true);
+        $manual = $avatar === 'gravatar' ? '' : $avatar;
+        $expires = time() + ($manual ? YEAR_IN_SECONDS : -HOUR_IN_SECONDS);
+        setcookie('fieldnotes_comment_avatar_choice', $manual, $expires, COOKIEPATH ? COOKIEPATH : '/', COOKIE_DOMAIN, is_ssl(), true);
     }
 }
 add_action('comment_post', 'fct_save_avatar_choice', 10, 3);

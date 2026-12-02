@@ -17,7 +17,7 @@ final class Crolord_Publisher_Douyin_Admin {
         wp_send_json_error(self::status(), 409);
     }
     public static function render() {
-        echo '<section class="cp-panel cp-douyin-settings" data-unavailable="true"><h2>抖音</h2><p class="cp-douyin-status" role="status">'.esc_html(Crolord_Publisher_Douyin_HTTP::UNAVAILABLE_MESSAGE).'</p></section>';
+        echo '<section class="cp-panel cp-douyin-settings cp-platform-card" data-unavailable="true"><h2>抖音</h2><p class="cp-douyin-status" role="status">'.esc_html(Crolord_Publisher_Douyin_HTTP::UNAVAILABLE_MESSAGE).'</p></section>';
     }
     public static function fields($value) { echo '<p class="description">'.esc_html(Crolord_Publisher_Douyin_HTTP::UNAVAILABLE_MESSAGE).'</p>'; }
 }

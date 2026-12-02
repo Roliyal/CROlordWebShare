@@ -1,6 +1,7 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 final class Crolord_Publisher_Store {
+    private const UNTOUCHED_STATES = array('queued', 'scheduled', 'preparing', 'prepare_failed', 'failed', 'manual_ready', 'xhs_session_wait');
     private static $read_failed = false;
     private static $account_lease = '';
     public static function read_failed() { return self::$read_failed; }
@@ -87,9 +88,55 @@ final class Crolord_Publisher_Store {
         global $wpdb;
         $table = self::table();
         $allowed = self::platform_sql(true);
-        $rows = $wpdb->get_results("SELECT * FROM $table WHERE $allowed AND post_id=(SELECT post_id FROM (SELECT post_id FROM $table WHERE $allowed ORDER BY id DESC LIMIT 1) AS latest_article) ORDER BY id DESC", ARRAY_A);
+        $rows = $wpdb->get_results("SELECT j.* FROM $table j INNER JOIN {$wpdb->posts} p ON p.ID=j.post_id WHERE $allowed AND p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft') ORDER BY j.id DESC LIMIT 50", ARRAY_A);
         if (!is_array($rows)) { self::$read_failed = true; return array(); }
         return $rows;
+    }
+    public static function expires_at($job) {
+        if ($job['runner'] !== 'php' || $job['lease'] !== '' || (int) $job['attempts'] !== 0
+            || !in_array($job['state'], self::UNTOUCHED_STATES, true)
+            || !in_array($job['progress'], array('{}', '[]'), true) || $job['remote_ids'] !== '[]') { return 0; }
+        $payload = json_decode($job['payload'], true);
+        if (!is_array($payload) || !(int) $job['touched']) { return 0; }
+        return max((int) $job['touched'], (int) $job['available'], (int) ($payload['not_before'] ?? 0)) + HOUR_IN_SECONDS;
+    }
+    private static function untouched_sql() {
+        $states = "'" . implode("','", self::UNTOUCHED_STATES) . "'";
+        return self::platform_sql() . " AND runner='php' AND state IN ($states) AND attempts=0 AND lease='' AND progress IN ('{}','[]') AND remote_ids='[]' AND touched>0";
+    }
+    public static function next_expiry() {
+        global $wpdb;
+        $table = self::table();
+        $filter = self::untouched_sql();
+        $last = $next = 0;
+        do {
+            $jobs = $wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $filter AND id>%d ORDER BY id LIMIT 50", $last), ARRAY_A);
+            foreach ((array) $jobs as $job) {
+                $last = (int) $job['id'];
+                $expires = self::expires_at($job);
+                if ($expires && (!$next || $expires < $next)) { $next = $expires; }
+            }
+        } while (count((array) $jobs) === 50);
+        return $next;
+    }
+    public static function expire_stale($post_id = 0) {
+        global $wpdb;
+        $table = self::table();
+        $now = time();
+        $cutoff = $now - HOUR_IN_SECONDS;
+        $filter = self::untouched_sql() . ($post_id ? $wpdb->prepare(' AND post_id=%d', $post_id) : '');
+        $last = 0;
+        do {
+            $jobs = $wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $filter AND touched<=%d AND available<=%d AND id>%d ORDER BY id LIMIT 50", $cutoff, $cutoff, $last), ARRAY_A);
+            foreach ((array) $jobs as $job) {
+                $last = (int) $job['id'];
+                $expires = self::expires_at($job);
+                if (!$expires || $expires > $now) { continue; }
+                // Keep the unique article/platform row so recovery cannot enqueue it again.
+                $where = array_intersect_key($job, array_flip(array('id', 'state', 'runner', 'attempts', 'lease', 'touched', 'available', 'progress', 'remote_ids', 'payload')));
+                $wpdb->update($table, array('state' => 'expired', 'touched' => $now), $where);
+            }
+        } while (count((array) $jobs) === 50);
     }
     public static function enqueue($post_id, $platform, $payload, $manual) {
         global $wpdb;
@@ -108,6 +155,7 @@ final class Crolord_Publisher_Store {
     }
     public static function claim($target = 0) {
         global $wpdb;
+        self::expire_stale();
         $table = self::table();
         $wpdb->query($wpdb->prepare("UPDATE $table SET state='queued' WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state='scheduled' AND available<=%d", time()));
         // An interrupted final POST has an unknown outcome. Never silently repeat it.

@@ -12,7 +12,7 @@
 
  var modelSelect=document.querySelector('#fnchat-model'),effortSelect=document.querySelector('#fnchat-default-effort'),bailianModels=config.bailianModels||[],models=(config.models||[]).concat(bailianModels);
  function mergedModels(list){var seen=new Set();return list.concat(bailianModels).filter(function(model){if(seen.has(model.id))return false;seen.add(model.id);return true;});}
- function effortOptions(preferred){var model=models.find(function(m){return m.id===(modelSelect.value||'gpt-6.1-sol');});effortSelect.replaceChildren(new Option('模型默认',''));(model&&model.efforts||[]).forEach(function(v){effortSelect.add(new Option(v,v));});if(Array.from(effortSelect.options).some(function(o){return o.value===preferred;}))effortSelect.value=preferred;}
+ function effortOptions(preferred){var model=models.find(function(m){return m.id===(modelSelect.value||'gpt-6.1-sol');});effortSelect.replaceChildren(new Option('模型默认',''));(model&&model.efforts||[]).forEach(function(v){effortSelect.add(new Option(v.charAt(0).toUpperCase()+v.slice(1),v));});if(Array.from(effortSelect.options).some(function(o){return o.value===preferred;}))effortSelect.value=preferred;}
  function updateModels(list){list=mergedModels(list);models=list;var chosen=modelSelect.value,effort=effortSelect.value;modelSelect.replaceChildren(new Option(config.bailianFallback?'自动：GPT 优先，百炼备用':'自动：优先 GPT‑6.1 Sol（账号可用时）',''));list.forEach(function(m){modelSelect.add(new Option(m.label+' · '+m.id,m.id));});if(chosen&&!list.some(function(m){return m.id===chosen;}))modelSelect.add(new Option(chosen+'（当前不可用）',chosen));modelSelect.value=chosen;effortOptions(effort);}
  if(modelSelect){modelSelect.addEventListener('change',function(){effortOptions(effortSelect.value);});effortOptions(effortSelect.dataset.saved||'');}
  var form=document.querySelector('[data-mcp-form]'),container=document.querySelector('[data-mcp-servers]');
@@ -27,5 +27,5 @@
   }).catch(function(error){output.textContent=error.message;}).finally(function(){button.disabled=false;});});
  }
  if(form&&container){container.querySelectorAll('[data-mcp-server]').forEach(bind);count();document.querySelector('[data-mcp-add]').addEventListener('click',function(){if(container.children.length>=32)return;var fragment=document.querySelector('[data-mcp-template]').content.cloneNode(true),row=fragment.querySelector('[data-mcp-server]');container.appendChild(fragment);bind(row);count();});form.addEventListener('submit',function(){var rows=[];container.querySelectorAll('[data-mcp-server]').forEach(function(row){var record={};row.querySelectorAll('[data-mcp-field]').forEach(function(field){record[field.dataset.mcpField]=field.type==='checkbox'?(field.checked?'1':''):field.value;});if(record.url.trim())rows.push(record);});form.querySelector('[data-mcp-json]').value=JSON.stringify(rows);});}
- check().catch(function(error){status.textContent=error.message;});
+ if(!config.initialConnected)check().catch(function(error){status.textContent=error.message;});
 }());

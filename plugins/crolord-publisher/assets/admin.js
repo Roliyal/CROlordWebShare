@@ -1,17 +1,10 @@
 (function () {
     'use strict';
-    const root = document.querySelector('.cp-workspace,.cp-settings');
-    if (!root || !window.CrolordPublisher) return;
+    const root = document.querySelector('.cp-workspace');
+    const request = window.CrolordPublisher?.request;
+    if (!root || !request) return;
     const qs = selector => root.querySelector(selector);
     const notice = text => { let el = qs('.cp-notice'); if (!el) { el = element('p', '', 'cp-notice'); el.setAttribute('role', 'status'); root.insertBefore(el, qs('.cp-status')); } el.textContent = text; };
-    const request = async data => {
-        const body=new URLSearchParams({nonce: CrolordPublisher.nonce, ...data});
-        if(Object.hasOwn(data,'code'))delete data.code;
-        let response;try{response=await fetch(CrolordPublisher.ajax, { method: 'POST', credentials: 'same-origin', body });}finally{body.delete('code');}
-        let result; try { result = await response.json(); } catch { throw new Error('后台返回了非预期页面，请刷新登录状态并检查安全插件拦截。'); }
-        if (!result.success) throw new Error(result.data?.message || '请求失败，请刷新后台后重试。');
-        return result.data;
-    };
     function selectionData() {
         const data={};
         for(const field of root.querySelectorAll('input[name],select[name],textarea[name]')){if(field.type!=='checkbox'&&field.name.startsWith('cp_'))data[field.name]=field.value;}
@@ -24,17 +17,26 @@
         const panel=job?.querySelector('.cp-publication-mfa');if(!panel)return;
         const busy=runningJobs.has(job.dataset.job),code=panel.querySelector('.cp-publication-code');
         const length=Number(code?.dataset.digits)===4?4:6,valid=new RegExp('^[0-9]{'+length+'}$').test(code?.value||'');
-        const retryAt=Number(panel.dataset.retryAt)||0;
+        const remaining=Math.max(0,Math.ceil((Number(panel.dataset.retryAt)*1000-Date.now())/1000))||0;
+        const wait=panel.querySelector('.cp-publication-wait');
+        if(wait&&wait.textContent!==String(remaining))wait.textContent=String(remaining);
         const send=panel.querySelector('.cp-publication-send'),validate=panel.querySelector('.cp-publication-validate');
-        if(send)send.disabled=busy||panel.dataset.canSend!=='1'||Date.now()<retryAt*1000;
+        if(send)send.disabled=busy||panel.dataset.canSend!=='1'||remaining>0;
         if(validate)validate.disabled=busy||panel.dataset.canValidate!=='1'||!valid;
         if(code)code.disabled=busy||panel.dataset.canValidate!=='1';
+        return remaining>0;
     }
-    const publicationJobs=()=>root.querySelectorAll('.cp-job[data-platform="douyin"]');
-    publicationJobs().forEach(publicationControls);
+    let publicationClock, pageClosed = false;
+    function updatePublicationControls() {
+        clearTimeout(publicationClock);
+        if (pageClosed || document.hidden) return;
+        const panels = root.querySelectorAll('.cp-publication-mfa');
+        const countdown = Array.from(panels, panel => publicationControls(panel.closest('.cp-job'))).some(Boolean);
+        if (countdown) publicationClock = setTimeout(updatePublicationControls, 1000);
+    }
+    updatePublicationControls();
     root.addEventListener('input',event=>{if(event.target.closest('.cp-publication-mfa'))publicationControls(event.target.closest('.cp-job'));});
-    const publicationClock=setInterval(()=>publicationJobs().forEach(publicationControls),1000);
-    window.addEventListener('pagehide',()=>{clearInterval(publicationClock);root.querySelectorAll('.cp-publication-code').forEach(input=>{input.value='';});});
+    window.addEventListener('pagehide',()=>{pageClosed=true;clearTimeout(publicationClock);root.querySelectorAll('.cp-publication-code').forEach(input=>{input.value='';});});
     function autoOpenVerification(navigate = url => window.location.assign(url)) {
         if (root.dataset.post !== '0' || document.hidden || root.contains(document.activeElement)) return false;
         const link = qs('.cp-xhs-verify[data-verify-attempt]');
@@ -60,17 +62,6 @@
     for (const type of ['input', 'change']) root.addEventListener(type, event => {
         if (event.target.closest('.cp-xhs-resolution')) resolutionControls(event.target.closest('.cp-job'));
     });
-    qs('.cp-buffer-load')?.addEventListener('click', async event => {
-        const button=event.currentTarget, output=qs('.cp-buffer-result');button.disabled=true;output.textContent='正在读取 Buffer 账号…';
-        try {
-            const data=await request({action:'crolord_publisher_buffer_channels',key:qs('.cp-buffer-key').value});
-            const select=qs('.cp-buffer-channel');select.replaceChildren();
-            for(const channel of data.channels){const option=element('option',channel.name+' · UID '+channel.uid+(channel.unavailable?' · 连接需修复':''));option.value=channel.id;select.append(option);}
-            if(!data.channels.length){const option=element('option','请先在 Buffer 连接 X');option.value='';select.append(option);}
-            output.textContent=data.message;
-        } catch(error) { output.textContent=error.message; }
-        finally { button.disabled=false; }
-    });
     function setImages(images) {
         const host = qs('.cp-images'); host.replaceChildren();
         images.forEach(image => {
@@ -81,17 +72,13 @@
         syncImages();syncEditorFields();if(!qs('.cp-previews')?.hidden)preview();
     }
     root.addEventListener('click', async event => {
-        const button = event.target.closest('.cp-environment-test,.cp-import,.cp-enqueue,.cp-run');
+        const button = event.target.closest('.cp-import,.cp-enqueue,.cp-run');
         if (!button || button.disabled) return;
         const job = button.closest('.cp-job'); const id = job?.dataset.job;
         if (id && runningJobs.has(id)) return;
         button.disabled = true;
         try {
-            if (button.matches('.cp-environment-test')) {
-                const output = button.closest('section').querySelector('.cp-diagnostic-result'); output.textContent = '正在检测…';
-                try { const result = await request({action: 'crolord_publisher_environment'}); output.textContent = result.message; }
-                catch (error) { output.textContent = error.message; }
-            } else if (button.matches('.cp-import')) {
+            if (button.matches('.cp-import')) {
                 const result = await request({action:'crolord_publisher_images',post:root.dataset.post});
                 if (result.images.length) setImages(result.images);
                 notice(result.message);
@@ -157,7 +144,7 @@
             const panel = qs('.cp-picks[data-platform="' + event.target.value + '"]'); if (panel) panel.hidden = !event.target.checked;
         }
         syncEditorFields();
-        if (['cp_douyin_format','cp_xhs_format','cp_x_presentation','cp_share_layout','cp_media_mode','cp_sync_enabled','cp_weibo_format','cp_platforms[]'].includes(event.target.name)) { syncWeibo(); if(!qs('.cp-previews')?.hidden) preview(); }
+        if (['cp_douyin_format','cp_xhs_format','cp_moments_format','cp_x_presentation','cp_share_layout','cp_media_mode','cp_sync_enabled','cp_weibo_format','cp_platforms[]'].includes(event.target.name)) { syncWeibo(); if(!qs('.cp-previews')?.hidden) preview(); }
     });
     function title() {
         let text = qs('[name="cp_title"]')?.value.trim();
@@ -176,10 +163,28 @@
             notice('正在读取文章内容…');const info=await request(data);if(gen!==previewGeneration)return;
             const host=qs('.cp-previews');host.replaceChildren();
             const platforms=Array.from(root.querySelectorAll('[name="cp_platforms[]"]:checked'),el=>el.value);
-            const names={weibo:'微博',x:'X',xiaohongshu:'小红书',douyin:'抖音'};
+            const names={weibo:'微博',x:'X',xiaohongshu:'小红书',douyin:'抖音',moments:'微信朋友圈'};
             for(const platform of platforms){
                 const card=element('section','','cp-preview '+platform);card.append(element('h3',names[platform]));
                 const body=element('div','','cp-preview-body');
+                if (platform === 'moments') {
+                    const plan = info.moments || {};
+                    if (plan.problem) body.append(element('p', plan.problem, 'cp-error'));
+                    else {
+                        body.append(element('p', plan.type, 'cp-delivery-note'), element('p', plan.text, 'cp-xhs-preview-text'));
+                        const grid = element('div', '', 'cp-preview-grid');
+                        for (const url of plan.media || []) {
+                            const img = element('img'); img.src = url; img.alt = '同步图片'; img.loading = 'lazy'; grid.append(img);
+                        }
+                        if (grid.childElementCount) body.append(grid);
+                        if (plan.video) {
+                            const video = element('video'); video.src = plan.video; video.controls = true; video.preload = 'none';
+                            if (plan.cover) video.poster = plan.cover;
+                            body.append(video);
+                        }
+                    }
+                    card.append(body); host.append(card); continue;
+                }
                 if((info.platform_layouts?.[platform]||info.share_layout)==='card'){
                     const data=info.card||{},preview=element('a','','cp-web-card');preview.href=info.url;preview.target='_blank';preview.rel='noopener noreferrer';
                     body.append(element('p',info.title,'cp-preview-title'));
@@ -217,23 +222,39 @@
         finally{if(button?.isConnected&&gen===previewGeneration)button.disabled=false;}
     }
     function syncWeibo(){
-        const layout='album',xCard=qs('[name="cp_x_presentation"]')?.value==='card',weibo=!!qs('[name="cp_platforms[]"][value="weibo"]')?.checked,video=weibo&&qs('[name="cp_weibo_format"]')?.value==='video',x=!!qs('[name="cp_platforms[]"][value="x"]')?.checked,xhs=!!qs('[name="cp_platforms[]"][value="xiaohongshu"]')?.checked,xhsVideo=xhs&&qs('[name="cp_xhs_format"]')?.value==='video',douyin=!!qs('[name="cp_platforms[]"][value="douyin"]')?.checked,dyVideo=douyin&&qs('[name="cp_douyin_format"]')?.value==='video',photos=(weibo&&!video)||(x&&!xCard)||(xhs&&!xhsVideo)||(douyin&&!dyVideo);root.dataset.shareLayout=layout;
+        const moments = !!qs('[name="cp_platforms[]"][value="moments"]')?.checked;
+        const momentsMode = qs('[name="cp_moments_format"]')?.value;
+        const momentsPhotos = moments && ['auto','images'].includes(momentsMode);
+        const layout='album',xCard=qs('[name="cp_x_presentation"]')?.value==='card',weibo=!!qs('[name="cp_platforms[]"][value="weibo"]')?.checked,video=weibo&&qs('[name="cp_weibo_format"]')?.value==='video',x=!!qs('[name="cp_platforms[]"][value="x"]')?.checked,xhs=!!qs('[name="cp_platforms[]"][value="xiaohongshu"]')?.checked,xhsVideo=xhs&&qs('[name="cp_xhs_format"]')?.value==='video',douyin=!!qs('[name="cp_platforms[]"][value="douyin"]')?.checked,dyVideo=douyin&&qs('[name="cp_douyin_format"]')?.value==='video',photos=(weibo&&!video)||(x&&!xCard)||(xhs&&!xhsVideo)||(douyin&&!dyVideo)||momentsPhotos;root.dataset.shareLayout=layout;
+        const momentsPanel = qs('.cp-moments-editor'); if (momentsPanel) momentsPanel.hidden = !moments;
+        const momentsVideo = qs('.cp-moments-video'); if (momentsVideo) momentsVideo.hidden = momentsMode !== 'video';
         const dyPanel=qs('.cp-douyin-editor');if(dyPanel)dyPanel.hidden=!douyin;const dyVp=qs('.cp-douyin-video');if(dyVp)dyVp.hidden=!dyVideo;
         const xhsPanel=qs('.cp-xhs-editor');if(xhsPanel)xhsPanel.hidden=!xhs;
         const xhsVideoPanel=qs('.cp-xhs-video');if(xhsVideoPanel)xhsVideoPanel.hidden=!xhsVideo;
         for(const name of ['cp_media_mode','cp_weibo_format']){const label=qs('[name="'+name+'"]')?.closest('label');if(label)label.hidden=name==='cp_media_mode'?!photos:!weibo;}
         const panel=qs('.cp-weibo-video');if(panel)panel.hidden=!video;
         const manual=photos&&qs('[name="cp_media_mode"]')?.value==='manual',images=qs('.cp-manual-images');if(images)images.hidden=!manual;
-        for(const group of root.querySelectorAll('.cp-picks')){group.hidden=!qs('[name="cp_platforms[]"][value="'+group.dataset.platform+'"]')?.checked||(group.dataset.platform==='weibo'&&video)||(group.dataset.platform==='x'&&xCard)||(group.dataset.platform==='xiaohongshu'&&xhsVideo)||(group.dataset.platform==='douyin'&&dyVideo);}
+        for(const group of root.querySelectorAll('.cp-picks')){group.hidden=!qs('[name="cp_platforms[]"][value="'+group.dataset.platform+'"]')?.checked||(group.dataset.platform==='weibo'&&video)||(group.dataset.platform==='x'&&xCard)||(group.dataset.platform==='xiaohongshu'&&xhsVideo)||(group.dataset.platform==='douyin'&&dyVideo)||(group.dataset.platform==='moments'&&!momentsPhotos);}
     }
     for(const kind of ['video','cover'])qs('.cp-douyin-'+kind+'-choose')?.addEventListener('click',()=>{
         const picker=wp.media({title:kind==='video'?'选择抖音 MP4／MOV':'选择抖音视频封面',library:{type:kind==='video'?'video':'image'},multiple:false});
         picker.on('select',()=>{const m=picker.state().get('selection').first().toJSON();qs('[name="cp_douyin_'+kind+'"]').value=m.id;const host=qs('.cp-douyin-'+kind+'-preview');host.replaceChildren();const el=element(kind==='video'?'video':'img');el.src=m.url;if(kind==='video'){el.controls=true;el.preload='none';}else el.alt=m.alt||'视频封面';host.append(el);syncEditorFields();if(!qs('.cp-previews')?.hidden)preview();});picker.open();
     });
-    for(const kind of ['video','cover'])qs('.cp-xhs-'+kind+'-choose')?.addEventListener('click',()=>{
-        const picker=wp.media({title:kind==='video'?'选择小红书 MP4':'选择小红书视频封面',library:{type:kind==='video'?'video/mp4':['image/jpeg','image/png']},multiple:false});
-        picker.on('select',()=>{const media=picker.state().get('selection').first().toJSON();qs('[name="cp_xhs_'+kind+'"]').value=media.id;const host=qs('.cp-xhs-'+kind+'-preview');host.replaceChildren();const el=element(kind==='video'?'video':'img');el.src=media.url;if(kind==='video'){el.controls=true;el.preload='none';}else el.alt=media.alt||'视频封面';host.append(el);syncEditorFields();if(!qs('.cp-previews')?.hidden)preview();});picker.open();
-    });
+    for (const [platform, name] of [['xhs', '小红书'], ['moments', '朋友圈']]) {
+        for (const kind of ['video', 'cover']) qs('.cp-'+platform+'-'+kind+'-choose')?.addEventListener('click', () => {
+            const video = kind === 'video';
+            const picker = wp.media({title: '选择' + name + (video ? ' MP4' : '视频封面'), library: {type: video ? 'video/mp4' : ['image/jpeg','image/png']}, multiple: false});
+            picker.on('select', () => {
+                const media = picker.state().get('selection').first().toJSON();
+                qs('[name="cp_'+platform+'_'+kind+'"]').value = media.id;
+                const el = element(video ? 'video' : 'img'); el.src = media.url;
+                if (video) { el.controls = true; el.preload = 'none'; } else el.alt = media.alt || '视频封面';
+                qs('.cp-'+platform+'-'+kind+'-preview').replaceChildren(el);
+                syncEditorFields(); if (!qs('.cp-previews')?.hidden) preview();
+            });
+            picker.open();
+        });
+    }
     qs('.cp-weibo-video-choose')?.addEventListener('click',()=>{
         const picker=wp.media({title:'选择单个微博 MP4 视频',library:{type:'video/mp4'},multiple:false});picker.on('select',()=>{
             const media=picker.state().get('selection').first().toJSON();qs('[name="cp_weibo_video"]').value=media.id;
@@ -301,6 +322,13 @@
             else if (!publication && button.isConnected) button.disabled = false;
         }
     });
+    function scheduleRefresh(pollDelay = Infinity) {
+        clearTimeout(timer);
+        const now = Date.now();
+        const expiry = Math.min(...Array.from(root.querySelectorAll('.cp-job[data-expires]'), job => Number(job.dataset.expires) * 1000));
+        const delay = Math.min(pollDelay, Math.max(15000, expiry - now));
+        if (Number.isFinite(delay)) timer = setTimeout(refresh, Math.min(delay, 2147483647));
+    }
     async function refresh(force = false) {
         const statusHost = qs('.cp-status');
         if (!statusHost) return;
@@ -308,17 +336,18 @@
             if (force) { forceRefreshPending = true; return new Promise(resolve => forcedRefreshWaiters.push(resolve)); }
             return;
         }
-        if (document.hidden) return;
+        if (pageClosed || document.hidden) return;
         polling = true;
         try {
             const result = await request({action: 'crolord_publisher_status', post: root.dataset.post});
+            if (pageClosed) return;
             // Preserve partially entered receipts and focused controls while polling.
             if (force || !statusHost.contains(document.activeElement)) statusHost.innerHTML = result.html;
             root.querySelectorAll('.cp-job[data-platform="xiaohongshu"]').forEach(resolutionControls);
-            publicationJobs().forEach(publicationControls);
+            updatePublicationControls();
             autoOpenVerification();
             const slugHost=qs('.cp-slug-host');if(slugHost&&result.slug)slugHost.innerHTML=result.slug.html;
-            clearTimeout(timer); if (result.active) timer = setTimeout(refresh, result.scheduledOnly ? 30000 : 6000);
+            scheduleRefresh(result.active ? (result.scheduledOnly ? 30000 : 6000) : Infinity);
         } catch (error) { notice(error.message); } finally {
             polling = false;
             if (forceRefreshPending) {
@@ -332,15 +361,10 @@
         const button=event.target.closest('.cp-slug-retry');if(!button||button.disabled)return;button.disabled=true;
         try{await request({action:'crolord_publisher_slug',post:button.dataset.post||root.dataset.post});await refresh(true);}catch(error){notice(error.message);}finally{if(button.isConnected)button.disabled=false;}
     });
-    root.addEventListener('click', async event => {
-        const button = event.target.closest('.cp-recover-post'); if (!button || button.disabled) return;
-        button.disabled = true;
-        try { const result = await request({action: 'crolord_publisher_recover', post: button.dataset.post}); notice(result.message); await refresh(true); }
-        catch (error) { notice(error.message); }
-        finally { if (button.isConnected) button.disabled = false; }
+    document.addEventListener('visibilitychange', () => {
+        updatePublicationControls();
+        if (!document.hidden) refresh(); else clearTimeout(timer);
     });
-    document.addEventListener('crolord-publisher-xhs-changed', () => refresh());
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); else clearTimeout(timer); });
     let publishChecks=[],unsubscribe,wasSaving=false;
     if(root.classList.contains('cp-auto-workspace')&&window.wp?.data?.subscribe){
         unsubscribe=wp.data.subscribe(()=>{
@@ -349,7 +373,19 @@
             if(!saving&&wasSaving){wasSaving=false;publishChecks.forEach(clearTimeout);publishChecks=[setTimeout(refresh,800),setTimeout(refresh,3500)];}
         });
     }
-    window.addEventListener('pagehide',()=>{previewGeneration++;clearTimeout(timer);publishChecks.forEach(clearTimeout);unsubscribe?.();});
-    if (root.querySelector('.cp-slug-status[data-active="1"],.cp-job:not([data-platform="wechat"]):is([data-state="scheduled"],[data-state="queued"],[data-state="running"],[data-state="publishing"],[data-state="external_pending"],[data-state="preparing"])')) timer = setTimeout(refresh, 3000);
+    window.addEventListener('pagehide',event=>{
+        previewGeneration++;
+        clearTimeout(timer);
+        publishChecks.forEach(clearTimeout);
+        if (!event.persisted) unsubscribe?.();
+    });
+    window.addEventListener('pageshow',event=>{
+        if (!event.persisted) return;
+        pageClosed = false;
+        updatePublicationControls();
+        refresh();
+    });
+    const active = root.querySelector('.cp-slug-status[data-active="1"],.cp-job:not([data-retired="1"],[data-platform="wechat"]):is([data-state="scheduled"],[data-state="queued"],[data-state="running"],[data-state="publishing"],[data-state="external_pending"],[data-state="preparing"])');
+    scheduleRefresh(active ? 3000 : Infinity);
     autoOpenVerification();
 })();

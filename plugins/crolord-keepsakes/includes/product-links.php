@@ -28,7 +28,7 @@ function crks_public_cache_key($product) {
     $url = crks_jd_item_url($sku, is_string($product['url'] ?? null) ? $product['url'] : '');
     return 'crks_public_v4_' . (strpos($url, 'https://item.jingdonghealth.cn/') === 0 ? 'health_' : 'jd_') . $sku;
 }
-function crks_public_catalog($product, $refresh = false) {
+function crks_public_catalog($product, $refresh = false, $batch = false) {
     require_once __DIR__ . '/public-catalog.php';
-    return crks_public_catalog_fetch($product, $refresh);
+    return crks_public_catalog_fetch($product, $refresh, $batch);
 }

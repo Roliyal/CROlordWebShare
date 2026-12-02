@@ -24,7 +24,7 @@ function fieldnotes_keepsake_product($post_id) {
     $sku = fieldnotes_jd_sku((string) get_post_meta($post_id, '_fieldnotes_jd_sku', true));
     if (!$url && $sku) $url = 'https://item.jd.com/' . $sku . '.html';
     if ($url) { $parsed_sku = fieldnotes_jd_sku($url); $sku = $parsed_sku ?: ''; }
-    return array('id' => (string) $post_id, 'title' => get_the_title($post_id), 'url' => $url, 'sku' => $sku, 'preview' => fieldnotes_fave_image($post_id));
+    return array('id' => (string) $post_id, 'title' => fieldnotes_clean_text(get_the_title($post_id)), 'url' => $url, 'sku' => $sku, 'preview' => fieldnotes_fave_image($post_id));
 }
 function fieldnotes_keepsakes_metabox() {
     add_meta_box('fieldnotes-jd-product', '商品信息', 'fieldnotes_keepsakes_metabox_content', 'journal_fave', 'normal');
@@ -37,17 +37,15 @@ function fieldnotes_keepsakes_metabox_content($post) {
 }
 function fieldnotes_keepsakes_save($post_id) {
     if (!isset($_POST['fieldnotes_jd_nonce']) || !is_string($_POST['fieldnotes_jd_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['fieldnotes_jd_nonce'])), 'fieldnotes_jd_product') || !current_user_can('edit_post', $post_id) || wp_is_post_revision($post_id) || defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
-    if (isset($_POST['fieldnotes_purchase_url'])) {
-        if (!is_string($_POST['fieldnotes_purchase_url'])) return;
-        $raw = trim(wp_unslash($_POST['fieldnotes_purchase_url'])); $url = fieldnotes_purchase_url($raw);
-        if ($raw === '') { delete_post_meta($post_id, '_fieldnotes_purchase_url'); delete_post_meta($post_id, '_fieldnotes_jd_sku'); }
-        elseif ($url) update_post_meta($post_id, '_fieldnotes_purchase_url', $url);
-    } elseif (isset($_POST['fieldnotes_jd_sku']) && is_string($_POST['fieldnotes_jd_sku'])) {
-        // Accept the previous editor field without changing already stored product IDs.
-        $raw = trim(wp_unslash($_POST['fieldnotes_jd_sku'])); $sku = fieldnotes_jd_sku($raw);
-        if ($raw === '') delete_post_meta($post_id, '_fieldnotes_jd_sku');
-        elseif ($sku) update_post_meta($post_id, '_fieldnotes_jd_sku', $sku);
+    if (!isset($_POST['fieldnotes_purchase_url']) || !is_string($_POST['fieldnotes_purchase_url'])) return;
+    $raw = trim(wp_unslash($_POST['fieldnotes_purchase_url']));
+    if ($raw === '') {
+        delete_post_meta($post_id, '_fieldnotes_purchase_url');
+        delete_post_meta($post_id, '_fieldnotes_jd_sku');
+        return;
     }
+    $url = fieldnotes_purchase_url($raw);
+    if ($url) update_post_meta($post_id, '_fieldnotes_purchase_url', $url);
 }
 add_action('save_post_journal_fave', 'fieldnotes_keepsakes_save');
 

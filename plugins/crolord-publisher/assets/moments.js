@@ -9,7 +9,7 @@
     let busy = true, online = false, stopped = false, uncertain = false, clientRequestId = '', capabilities = null;
     let images = [], video = null, cover = null, loginId = '', loginExpires = 0, pollTimer = 0, pollFailures = 0, loginGeneration = 0, polling = false;
     const formats = {text:'文字',images:'图片',video:'视频',link:'文章链接'};
-    const states = {queued:'等待执行',preparing:'准备媒体',submitting:'正在提交',accepted:'平台已接收 · 等待核验',unknown:'发表结果待核对 · 不会自动重发',succeeded:'发布成功',failed:'执行失败',cancelled:'已取消'};
+    const states = {queued:'等待执行',waiting_connection:'等待微信恢复登录',preparing:'准备媒体',submitting:'正在提交',accepted:'平台已接收 · 等待核验',unknown:'发表结果待核对 · 不会自动重发',succeeded:'发布成功',failed:'执行失败',cancelled:'已取消'};
     const messages = {online:'已登录',offline:'微信未登录',disconnected:'微信未连接',unconfigured:'尚未配置执行服务',verification_required:'微信要求本人验证，请在手机端处理',expired:'登录已过期，需要重新扫码',scanned:'已扫码，请在手机上确认',waiting:'等待扫码',pending:'等待扫码',unavailable:'执行服务暂不可用'};
     function say(message) { notice.textContent = message || ''; }
     function clearLogin() { loginGeneration++;clearTimeout(pollTimer); pollTimer = 0; loginId = ''; loginExpires = 0; login.hidden = true; login.querySelector('img').removeAttribute('src'); }
@@ -18,7 +18,7 @@
         root.querySelectorAll('button').forEach(button => { button.disabled = busy; });
         const start = root.querySelector('[data-moments-action="login"]');
         const native = (config.config.transport || 'native') === 'native';
-        const routeReady = native || /^[0-9]{2,8}$/.test(config.config.region_id || '') || /^[0-9]{6}$/.test(config.config.aid || '');
+        const routeReady = native || config.config.route_ready === true;
         if (start) start.disabled = busy || !config.config.configured || !routeReady || !!loginId;
         const report = root.querySelector('[data-moments-action="report_device_restriction"]');
         if (report) report.disabled = busy || !config.canManage || !!config.config.device_restriction_reported;
@@ -86,7 +86,7 @@
             if (typeof job.diagnostic_code==='string' && /^[a-z][a-z0-9_]{0,47}$/.test(job.diagnostic_code)) {const p=document.createElement('p');p.className='cp-moments-diagnostic';p.textContent='诊断码：'+job.diagnostic_code;row.append(p);}
             const id=document.createElement('p');id.className='cp-moments-job-id';id.textContent='任务 '+String(job.id || '')+(job.remote_id?' · 朋友圈 ID '+String(job.remote_id):'');row.append(id);
             if (job.id && ['accepted','unknown'].includes(job.state)) rowButton(row,'refresh',job.id,'核对发布结果');
-            if (job.id && ['queued','preparing'].includes(job.state)) rowButton(row,'cancel',job.id,'取消待发布任务');
+            if (job.id && ['queued','waiting_connection','preparing'].includes(job.state)) rowButton(row,'cancel',job.id,'取消待发布任务');
             list.append(row);
         }
     }
@@ -163,7 +163,7 @@
         event.preventDefault();if(busy)return;busy=true;controls();
         const wasReported=!!config.config.device_restriction_reported;
         const values={endpoint:settings.elements.endpoint.value,token:settings.elements.token.value,transport:settings.elements.transport?.value || 'native',enabled:settings.elements.enabled.checked?'1':''};settings.elements.token.value='';
-        try {const result=await request('config',values);config.config={configured:!!result.configured,enabled:!!result.enabled,transport:result.transport || 'native',device_restriction_reported:!!result.device_restriction_reported};clearLogin();renderStatus(await request('status'));say(wasReported&&result.enabled&&!result.device_restriction_reported?'已按你的操作恢复本站发布调度；这不代表微信设备限制已经解除。':'连接设置已保存。');}
+        try {const result=await request('config',values);config.config=result;clearLogin();renderStatus(await request('status'));say(wasReported&&result.enabled&&!result.device_restriction_reported?'已恢复本站发布调度。请在微信中核对设备限制。':'连接设置已保存。');}
         catch(error){say(error.message || '连接设置未能保存。');}
         finally{values.token='';busy=false;controls();}
     });

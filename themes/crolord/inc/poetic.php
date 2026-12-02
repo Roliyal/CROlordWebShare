@@ -1,5 +1,5 @@
 <?php
-/** Public-facing section names. Stored page titles, menu data and URLs stay intact. */
+/** Names shared by the homepage, menus and section pages. */
 if (!defined('ABSPATH')) exit;
 
 function fieldnotes_section_labels() {
@@ -13,7 +13,6 @@ function fieldnotes_section_label($slug) {
 
 function fieldnotes_section_heading($section) {
     $headings = array(
-        'map' => '把路上的片刻，收藏在世界的一角。',
         'faves' => '生活里的长期之选。',
     );
     return $headings[$section] ?? fieldnotes_section_label($section);
@@ -68,7 +67,9 @@ function fieldnotes_public_copy_enabled() {
 function fieldnotes_page_section($post_id) {
     $page = get_post($post_id);
     if (!$page || $page->post_type !== 'page') return '';
-    if (in_array(get_post_meta($page->ID, '_fieldnotes_room', true), array('wordpress', 'interludes', 'works'), true)) return 'categories';
+    $room = get_post_meta($page->ID, '_fieldnotes_room', true);
+    if (in_array($room, array('wordpress', 'interludes', 'works'), true)) return 'categories';
+    if ($room === 'cities') return 'map';
     $labels = fieldnotes_section_labels();
     $templates = array('templates/page-about.php' => 'about', 'templates/page-archive.php' => 'archive', 'templates/page-map.php' => 'map', 'templates/page-categories.php' => 'categories', 'templates/page-faves.php' => 'faves', 'templates/page-chatgpt.php' => 'chatgpt');
     $template = get_page_template_slug($page->ID);
@@ -135,10 +136,24 @@ function fieldnotes_poetic_map_text($translation, $text, $domain) {
 }
 add_filter('gettext', 'fieldnotes_poetic_map_text', 20, 3);
 
+function fieldnotes_wayfarer_trail_available() {
+    $path = get_template_directory() . '/assets/images/wayfarer/brush-trail-';
+    return is_readable($path . '640.webp') && is_readable($path . '1280.webp');
+}
+
 function fieldnotes_poetic_map_output($output, $tag) {
-    if (fieldnotes_public_copy_enabled() && $tag === 'fieldnotes_travel_map') {
-        $output = str_replace('<span class="fntm-map-kicker">FIELDNOTES / ATLAS</span>', '', $output);
-    }
-    return $output;
+    if ($tag !== 'fieldnotes_travel_map' || !fieldnotes_public_copy_enabled()) return $output;
+    $output = str_replace('<span class="fntm-map-kicker">FIELDNOTES / ATLAS</span>', '', $output);
+    if (!is_page_template('templates/page-map.php') || strpos($output, 'fntm-map-wrap') === false
+        || !fieldnotes_wayfarer_trail_available()) return $output;
+
+    // The map plugin can supply the page template, so attach the art to the map.
+    $trail = get_template_directory_uri() . '/assets/images/wayfarer/brush-trail-';
+    $sources = $trail . '640.webp 640w, ' . $trail . '1280.webp 1280w';
+    return '<div class="wayfarer-trail" aria-hidden="true">'
+        . '<img src="' . esc_url($trail . '640.webp') . '" srcset="' . esc_attr($sources) . '"'
+        . ' sizes="(max-width: 600px) min(88vw, 520px), (max-width: 1000px) min(79vw, 580px), min(64vw, 1000px)"'
+        . ' width="640" height="213" alt="" decoding="async" fetchpriority="low" draggable="false">'
+        . '</div>' . $output;
 }
 add_filter('do_shortcode_tag', 'fieldnotes_poetic_map_output', 20, 2);

@@ -3,6 +3,7 @@ if (!defined('ABSPATH')) exit;
 
 final class Crolord_SEO_Batches {
     const PREFIX = 'crolord_seo_batch_';
+    const ENGINES = array('google'=>'Google', 'baidu'=>'百度', 'indexnow'=>'IndexNow / Bing 等');
 
     public static function queue_name($engine,$url) { return Crolord_SEO_Discovery::PREFIX . $engine . '_' . substr(hash('sha256',$url),0,32); }
 
@@ -23,7 +24,7 @@ final class Crolord_SEO_Batches {
                 if ($received) { $results[$url]=array('outcome'=>'skipped','http'=>200,'at'=>$received['at']); continue; }
                 $values[] = array('url'=>$url,'engine'=>$engine,'attempt'=>0,'due'=>$engine==='baidu'?Crolord_SEO_Verification::due($s):time(),'generation'=>$generation,'bulk_id'=>$id,'fingerprint'=>Crolord_SEO_Verification::fingerprint($url,$s),'credential_key'=>Crolord_SEO_Discovery::proof_key($s,$engine));
             }
-            $batch = array('id'=>$id,'at'=>time(),'credential_key'=>Crolord_SEO_Discovery::proof_key($s,$engine),'expected'=>$expected,'coverage'=>$urls,'results'=>$results,'reported'=>array());
+            $batch = array('id'=>$id,'at'=>time(),'scope'=>Crolord_SEO_Core::INDEX_SCOPE,'credential_key'=>Crolord_SEO_Discovery::proof_key($s,$engine),'expected'=>$expected,'coverage'=>$urls,'results'=>$results,'reported'=>array());
             update_option(self::PREFIX . $engine,$batch,false);
             foreach ($values as $value) update_option(self::queue_name($engine,$value['url']),$value,false);
             $queued = true;
@@ -71,10 +72,10 @@ final class Crolord_SEO_Batches {
         }
     }
 
-    public static function summary($engine) {
+    public static function summary($engine, $settings = null) {
         $batch = get_option(self::PREFIX . $engine,array());
-        if (!is_array($batch) || empty($batch['id']) || !is_array($batch['expected'] ?? null)) return array();
-        $s = Crolord_SEO_Core::settings();
+        if (!is_array($batch) || empty($batch['id']) || ($batch['scope'] ?? 0) !== Crolord_SEO_Core::INDEX_SCOPE || !is_array($batch['expected'] ?? null)) return array();
+        $s = $settings ?? Crolord_SEO_Core::settings();
         $out = array('at'=>(int)$batch['at'],'current'=>isset($batch['credential_key']) && hash_equals(Crolord_SEO_Discovery::proof_key($s,$engine),(string)$batch['credential_key']),'total'=>count($batch['expected']),'accepted'=>0,'pending'=>0,'failed'=>0,'unconfirmed'=>0,'excluded'=>0,'superseded'=>0,'validation_pending'=>0,'skipped'=>0,'next_due'=>0,'rows'=>array(),'coverage'=>array());
         foreach ($batch['expected'] as $url=>$generation) {
             if (!Crolord_SEO_Core::public_url($url)) { $out['excluded']++; continue; }
@@ -93,18 +94,18 @@ final class Crolord_SEO_Batches {
         return $out;
     }
 
-    public static function pending() {
-        $count = 0;
-        foreach (array('google','baidu','indexnow') as $engine) { $s = self::summary($engine); if ($s && $s['current']) $count += $s['pending']; }
-        return $count;
+    public static function snapshot($settings) {
+        $batches = array(); $pending = 0; $next_due = 0;
+        foreach (array_keys(self::ENGINES) as $engine) {
+            $batch = $batches[$engine] = self::summary($engine, $settings);
+            if (!$batch || !$batch['current'] || !$batch['pending']) continue;
+            $pending += $batch['pending'];
+            $next_due = $next_due ? min($next_due, $batch['next_due']) : $batch['next_due'];
+        }
+        return array('batches'=>$batches, 'pending'=>$pending, 'next_due'=>$next_due);
     }
 
-    public static function next_due() {
-        $at=0; foreach(array('google','baidu','indexnow')as$engine){$s=self::summary($engine);if($s&&$s['current']&&$s['pending'])$at=$at?min($at,$s['next_due']):$s['next_due'];} return $at;
-    }
-
-    public static function markup($engine) {
-        $s = self::summary($engine);
+    public static function markup($engine, $s) {
         if (!$s) return;
         echo '<div class="cseo-batch"><strong>最近全站批次</strong><small>' . esc_html(wp_date('Y-m-d H:i:s',$s['at'])) . ($s['current'] ? '' : ' · 凭据已变更，此批次仅作历史记录') . '</small>';
         $unit = $engine === 'google' ? '份地图' : '个网址';

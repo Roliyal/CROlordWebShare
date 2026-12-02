@@ -1,0 +1,368 @@
+.roliyal-agent-article .reading-story .entry-content > p + p {
+    margin-block-start: 0;
+}
+
+.roliyal-agent-article .reading-story .entry-content > h2 {
+    margin-block: clamp(1.8rem, 4.5vw, 2.8rem) 0.65em;
+    text-wrap: balance;
+}
+
+.roliyal-agent-article .reading-entry:has(.boughs-guide) .reading-lead {
+    display: block !important;
+    margin-block: 1rem 0;
+    color: var(--muted, #6e6e73);
+    font-family: var(--crolord-font-text, inherit);
+    font-size: clamp(16px, 1.3vw, 18px);
+    line-height: 1.85;
+    font-weight: 400;
+}
+
+.reading-story .entry-content figure.roliyal-article-photo,
+.roliyal-agent-article .reading-story .entry-content figure.wp-block-image:not(.guide-figure) {
+    margin-block: clamp(1.5rem, 4vw, 2.25rem);
+}
+
+.reading-story .entry-content figure.roliyal-article-photo img,
+.roliyal-agent-article .reading-story .entry-content figure.wp-block-image:not(.guide-figure) img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgb(29 29 31 / 8%);
+}
+
+.roliyal-agent-article .reading-story .entry-content figure.wp-block-image figcaption,
+.reading-story .entry-content figure.roliyal-article-photo figcaption {
+    margin-block: 0.65em 0;
+    color: var(--muted, #66666e);
+    text-wrap: pretty;
+}
+
+.reading-story .entry-content .roliyal-article-gallery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: clamp(0.75rem, 2vw, 1.5rem);
+    margin-block: clamp(1.5rem, 4vw, 2.25rem);
+}
+
+.reading-story .entry-content .roliyal-article-gallery > figure,
+.roliyal-agent-article .reading-story .entry-content .roliyal-article-gallery > figure.wp-block-image {
+    min-width: 0;
+    margin: 0;
+}
+
+.roliyal-agent-article .reading-story .entry-content .wp-block-table {
+    overflow-x: auto;
+}
+
+.reading-story .entry-content .roliyal-article-diagram svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.reading-story .entry-content .roliyal-market-journey {
+    margin-block: 24px 28px;
+    padding: 0;
+    font: inherit;
+}
+
+.reading-story .entry-content .roliyal-market-journey figure {
+    margin: 0;
+}
+
+.roliyal-market-journey svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    font-family: inherit;
+}
+
+.roliyal-market-journey .roliyal-journey-mobile {
+    display: none;
+}
+
+.roliyal-market-journey text {
+    fill: currentColor;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.roliyal-market-journey .roliyal-journey-value {
+    font-weight: 500;
+}
+
+.roliyal-market-journey .roliyal-journey-cost-label,
+.roliyal-market-journey .roliyal-journey-date,
+.roliyal-market-journey .roliyal-journey-event {
+    fill: var(--muted, #6e6e73);
+    font-size: 12px;
+}
+
+.roliyal-journey-cost {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    stroke-dasharray: 5 5;
+    opacity: 0.55;
+    vector-effect: non-scaling-stroke;
+}
+
+.roliyal-journey-point {
+    fill: var(--paper, #fff);
+    stroke: currentColor;
+    stroke-width: 1.5;
+}
+
+.roliyal-journey-point.is-latest {
+    fill: currentColor;
+}
+
+.roliyal-journey-prices,
+.roliyal-journey-axis {
+    fill: none;
+    stroke: currentColor;
+    vector-effect: non-scaling-stroke;
+}
+
+.roliyal-journey-prices {
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.roliyal-journey-axis {
+    opacity: 0.16;
+}
+
+.roliyal-journey-area {
+    fill: currentColor;
+    opacity: 0.035;
+    stroke: none;
+}
+
+.roliyal-market-journey figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--muted, #6e6e73);
+    text-align: left;
+}
+
+.roliyal-market-journey .roliyal-journey-market,
+.roliyal-market-journey time {
+    font-size: 12px;
+    color: var(--muted, #6e6e73);
+}
+
+.reading-story .entry-content figure.roliyal-market-daily {
+    margin-block: clamp(1.65rem, 4vw, 2.35rem);
+    margin-inline: 0;
+    padding-block: 0.8rem;
+    border-block: 1px solid var(--line, #e9e9e7);
+}
+
+.roliyal-market-daily__head,
+.roliyal-market-daily__foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.3rem 1rem;
+    width: 100%;
+    line-height: 1.6;
+}
+
+.roliyal-market-daily__head {
+    margin-block-end: 0.5rem;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.roliyal-market-daily__head time,
+.roliyal-market-daily__values {
+    font-variant-numeric: tabular-nums;
+}
+
+.roliyal-market-daily__grid {
+    fill: none;
+    stroke: var(--line, #e9e9e7);
+    vector-effect: non-scaling-stroke;
+}
+
+.roliyal-market-daily text.roliyal-market-daily__axis {
+    font-size: 11px;
+    fill: var(--muted, #6e6e73);
+}
+
+.roliyal-market-daily__candle {
+    color: var(--muted, #6e6e73);
+    fill: currentColor;
+}
+
+.roliyal-market-daily__candle.is-up { color: #b66a62; }
+.roliyal-market-daily__candle.is-down { color: #7f929a; }
+
+.roliyal-market-daily__candle path {
+    fill: none;
+    stroke: currentColor;
+    vector-effect: non-scaling-stroke;
+}
+
+.roliyal-market-daily__volume { opacity: 0.34; }
+
+.roliyal-market-daily__mark.is-b { color: #39766b; }
+.roliyal-market-daily__mark.is-s { color: #a15e56; }
+.roliyal-market-daily__mark circle { fill: var(--paper, #fff); stroke: currentColor; vector-effect: non-scaling-stroke; }
+.roliyal-market-daily__mark text { fill: currentColor; font-size: 9px; font-weight: 600; }
+
+.roliyal-agent-article :is(.entry-title, .reading-byline, .reading-lead, .entry-content) {
+  font-family: var(--crolord-font-text, "SFProPingFangSC", sans-serif);
+}
+.roliyal-agent-article .entry-content :is(h2, h3, figcaption, pre, code, svg text) { font-family: inherit; }
+
+.reading-story .entry-content .roliyal-market-daily__values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.05rem;
+    width: 100%;
+    margin: 0 0 0.25rem;
+}
+
+.roliyal-market-daily__values > div {
+    display: flex;
+    gap: 0.35rem;
+    white-space: nowrap;
+}
+
+.reading-story .entry-content .roliyal-market-daily__values dd {
+    margin: 0;
+    color: var(--ink, #242424);
+    font-weight: 500;
+}
+
+.reading-story .entry-content .roliyal-journey-label {
+    display: flex;
+    justify-content: space-between;
+    margin: 0 0 4px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted, #6e6e73);
+}
+
+.reading-story .entry-content .roliyal-journey-events {
+    margin: 10px 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    line-height: 1.8;
+}
+
+.roliyal-journey-events li {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+}
+
+.reading-story .entry-content ol.roliyal-trade-timeline {
+    padding-inline-start: 1.25em;
+}
+
+.reading-story .entry-content .roliyal-trade-timeline li + li {
+    margin-block-start: 0.55em;
+}
+
+.reading-story .entry-content .stock-card {
+    margin-block: clamp(1.25rem, 3vw, 1.85rem);
+    padding: clamp(0.95rem, 3vw, 1.35rem);
+    border: 1px solid var(--line, #e9e9e7);
+    border-radius: 14px;
+    background: var(--paper, #fff);
+    color: inherit;
+}
+
+.reading-story .entry-content .stock-card--compact {
+    padding: 0.9rem clamp(0.85rem, 3vw, 1.2rem);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ink, #1d1d1f) 2%, var(--paper, #fff));
+}
+
+.reading-story .entry-content .stock-card--compact .stock-card__metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: clamp(0.5rem, 2vw, 1rem);
+}
+
+.stock-card--compact .stock-card__metric small {
+    display: inline-block;
+    font-weight: 400;
+}
+
+.stock-card__header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.2rem 1rem;
+    margin-block-end: 0.7rem;
+}
+
+.stock-card__title {
+    font-weight: 550;
+}
+
+.stock-card__meta,
+.stock-card__metric dt {
+    color: var(--muted, #6e6e73);
+    font-size: 0.82em;
+    line-height: 1.5;
+}
+
+.reading-story .entry-content .stock-card__metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+    gap: 0.65rem 1rem;
+    margin: 0;
+    padding: 0;
+}
+
+.stock-card__metric {
+    min-width: 0;
+    padding-block-start: 0.5rem;
+    border-block-start: 1px solid var(--line, #e9e9e7);
+}
+
+.reading-story .entry-content .stock-card__metric dd {
+    margin: 0.15rem 0 0;
+    font-size: clamp(1rem, 2.1vw, 1.18rem);
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.reading-story .entry-content .stock-card__observations {
+    margin: 0;
+    padding-inline-start: 1.15em;
+}
+
+.reading-story .entry-content .stock-card__observations li {
+    margin: 0.25em 0 0;
+    padding: 0;
+}
+
+@media (max-width: 560px) {
+    .roliyal-market-journey .roliyal-journey-desktop {
+        display: none;
+    }
+    .roliyal-market-journey .roliyal-journey-mobile {
+        display: block;
+    }
+    .reading-story .entry-content .roliyal-article-gallery {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

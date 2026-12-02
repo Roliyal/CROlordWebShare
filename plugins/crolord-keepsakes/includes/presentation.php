@@ -1,14 +1,6 @@
 <?php
 if(!defined('ABSPATH'))exit;
 
-function crks_catalog_lookup($product,$refresh=false) {
-    static $misses=0;
-    $sku=crks_jd_sku($product['sku']??'');
-    if(!$sku)return new WP_Error('crks_not_jd','请先为这件物品填写京东商品链接。');
-    $cache_key=crks_public_cache_key($product);
-    if((!get_transient($cache_key)||$refresh&&!get_transient($cache_key.'_checked'))&&++$misses>1)return new WP_Error('crks_catalog_pending','正在分批读取其余商品规格。');
-    return crks_public_catalog($product,$refresh);
-}
 function crks_assets() {
     if(!function_exists('fieldnotes_boughs_context')||fieldnotes_boughs_context()!=='minimalism')return;
     wp_dequeue_script('fieldnotes-keepsakes');wp_deregister_script('fieldnotes-keepsakes');
@@ -48,11 +40,16 @@ function crks_link_notice() {
 }
 add_action('admin_notices','crks_link_notice');
 function crks_warm_catalog($post_id) {
-    if(!crks_selectable($post_id))return;
-    $products=crks_products(array((string)$post_id));if(!is_wp_error($products))crks_catalog_lookup($products[0]);
+    $products = crks_products(array((string) $post_id));
+    if (!is_wp_error($products) && $products[0]['sku']) crks_public_catalog($products[0]);
 }
 add_action('crolord_keepsakes_warm','crks_warm_catalog');
-add_action('save_post_journal_fave',function($post_id){if(wp_is_post_revision($post_id)||!crks_selectable($post_id))return;if(!wp_next_scheduled('crolord_keepsakes_warm',array($post_id)))wp_schedule_single_event(time()+10,'crolord_keepsakes_warm',array($post_id));},50);
+function crks_schedule_catalog_warm($post_id, $post) {
+    if ($post->post_status !== 'publish' || $post->post_password !== '' || wp_is_post_revision($post_id) || !crks_selectable($post_id)) return;
+    $args = array($post_id);
+    if (!wp_next_scheduled('crolord_keepsakes_warm', $args)) wp_schedule_single_event(time() + 10, 'crolord_keepsakes_warm', $args);
+}
+add_action('save_post_journal_fave', 'crks_schedule_catalog_warm', 50, 2);
 
 function crks_admin_assets($hook) {
     if(!in_array($hook,array('post.php','post-new.php'),true))return;$screen=get_current_screen();if(!$screen||$screen->post_type!=='journal_fave')return;

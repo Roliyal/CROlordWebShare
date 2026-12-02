@@ -4,7 +4,7 @@ if (!defined('ABSPATH')) { exit; }
 /** Independent Moments intent log. No rows from the retired transport are imported. */
 final class Crolord_Publisher_Moments_Store {
     const VERSION = '1';
-    private static $states = array('queued','preparing','submitting','accepted','unknown','succeeded','failed','cancelled');
+    private static $states = array('queued','waiting_connection','preparing','submitting','accepted','unknown','succeeded','failed','cancelled');
 
     public static function table() {
         global $wpdb;
@@ -121,6 +121,14 @@ final class Crolord_Publisher_Moments_Store {
         return self::parse($row);
     }
 
+    public static function by_request($actor, $uuid) {
+        global $wpdb;
+        $key = hash('sha256', $actor . '|' . strtolower($uuid));
+        $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table() . ' WHERE request_key=%s', $key), ARRAY_A);
+        self::read_error();
+        return $row ? self::parse($row) : null;
+    }
+
     public static function jobs($actor = 0) {
         global $wpdb;
         $where = (int) $actor > 0 ? $wpdb->prepare(' WHERE actor=%d', (int) $actor) : '';
@@ -164,7 +172,8 @@ final class Crolord_Publisher_Moments_Store {
         global $wpdb;
         $graph = array(
             'queued'=>array('preparing','cancelled','failed'),
-            'preparing'=>array('preparing','submitting','failed','cancelled'),
+            'waiting_connection'=>array('preparing','cancelled'),
+            'preparing'=>array('preparing','waiting_connection','submitting','failed','cancelled'),
             'submitting'=>array('accepted','unknown','failed'),
             'accepted'=>array('accepted','succeeded','unknown','failed'),
             'unknown'=>array('unknown','accepted','succeeded','failed'),
@@ -194,7 +203,7 @@ final class Crolord_Publisher_Moments_Store {
         return $changed === 1;
     }
 
-    public static function claim($id) { return self::transition($id, array('queued'), 'preparing'); }
+    public static function claim($id) { return self::transition($id, array('queued', 'waiting_connection'), 'preparing'); }
 
     private static function ids($state) {
         global $wpdb;
@@ -203,7 +212,13 @@ final class Crolord_Publisher_Moments_Store {
         if (!is_array($ids)) throw new RuntimeException('无法读取朋友圈待处理队列。');
         return array_map('intval', $ids);
     }
-    public static function pending() { return self::ids('queued'); }
+    public static function pending() {
+        global $wpdb;
+        $ids = $wpdb->get_col($wpdb->prepare('SELECT id FROM ' . self::table() . " WHERE state='queued' OR (state='waiting_connection' AND updated_at<=%d) ORDER BY updated_at,id LIMIT 10", time() - 300));
+        self::read_error();
+        if (!is_array($ids)) { throw new RuntimeException('无法读取朋友圈待处理队列。'); }
+        return array_map('intval', $ids);
+    }
     public static function accepted() { return self::ids('accepted'); }
 
     public static function recover() {
@@ -219,6 +234,6 @@ final class Crolord_Publisher_Moments_Store {
     }
 
     public static function cancel($id) {
-        return self::transition($id, array('queued','preparing'), 'cancelled', array('message'=>'已取消，未提交朋友圈发布。'));
+        return self::transition($id, array('queued','preparing','waiting_connection'), 'cancelled', array('message'=>'已取消，未提交朋友圈发布。'));
     }
 }

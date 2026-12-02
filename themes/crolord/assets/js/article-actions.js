@@ -9,7 +9,10 @@
     var state = null, pendingState = null, voting = false, sharing = false;
     var wechat = root.querySelector('[data-wechat]');
     var feedback = root.querySelector('[data-share-feedback]');
-    var shareUrl = root.dataset.shareUrl;
+    var shareFallback = config.shareFallback || '若微信提示分享失败，可复制文章链接，在微信中打开后从右上角分享。';
+    var shareUrl = new URL(root.dataset.shareUrl, window.location.href);
+    // Older cached article markup can still carry this temporary preview key.
+    if (shareUrl.searchParams.has('wxshare')) shareUrl.searchParams.delete('wxshare');
 
     function request(method, values) {
         var data = new URLSearchParams(Object.assign({action:'crolord_like', post_id:root.dataset.postId}, values || {}));
@@ -83,7 +86,8 @@
         observer.observe(root);
     }
 
-    var shareData = { title: root.dataset.shareTitle || document.title, url: shareUrl };
+    // Pass a single web link to the OS. The receiving app can fetch its card metadata.
+    var shareData = { url: shareUrl.href };
     var inWechat = /MicroMessenger/i.test(navigator.userAgent || '');
     // A WeChat webview must use WeChat's own menu. Re-entering its iOS share
     // extension through navigator.share can close the sheet without opening a recipient.
@@ -101,11 +105,11 @@
         wechat.disabled = false;
         if (!error) {
             // Web Share only reports OS handoff, never a sent message or saved favorite.
-            shareNotice('分享面板已关闭，发送或收藏结果请在微信中确认。如未完成，可从浏览器自带分享菜单重试。');
+            shareNotice(shareFallback);
             return;
         }
         if (error.name === 'AbortError') {
-            shareNotice('分享已取消或未进入微信，可从浏览器自带分享菜单重试。');
+            shareNotice('分享已关闭。' + shareFallback);
             return;
         }
         shareNotice(config.shareError);

@@ -143,8 +143,10 @@ final class Crolord_Publisher_Weibo {
     }
     public static function step($job,$p,$progress) {
         if(function_exists('set_time_limit')){@set_time_limit(120);}
-        $generation=hash('sha256',Crolord_Publisher_Weibo_Session::config()['session']);
-        $jar=Crolord_Publisher_Weibo_Session::jar();$ids=json_decode($job['remote_ids'],true)?:array();$w=$progress['weibo']??array();$GLOBALS['cp_weibo_owner']=(int)$p['requested_by'];
+        $config = Crolord_Publisher_Weibo_Session::config();
+        $generation = Crolord_Publisher_Weibo_Session::connection_generation($config);
+        $identity = null;
+        $jar=Crolord_Publisher_Weibo_Session::jar($config);$ids=json_decode($job['remote_ids'],true)?:array();$w=$progress['weibo']??array();$GLOBALS['cp_weibo_owner']=(int)$p['requested_by'];
         try{
             $valid=self::validate($p);if(is_wp_error($valid)){throw new RuntimeException($valid->get_error_message());}
             if($ids){
@@ -199,37 +201,12 @@ final class Crolord_Publisher_Weibo {
             $posted=$d['data']['status']??$d['data']??$d['status']??$d;$id=$posted['idstr']??$posted['id']??'';
             if(!Crolord_Publisher_Weibo_Session::uid($id)){self::checkpoint($job,$progress,0,array('state'=>'unknown','error_text'=>'微博未返回可核对的帖子 ID，未自动重发。'));return;}
             $w['phase']='receipt';$progress['weibo']=$w;self::checkpoint($job,$progress,10,array('remote_ids'=>wp_json_encode(array((string)$id))));
-        }finally{unset($GLOBALS['cp_weibo_owner']);Crolord_Publisher_Weibo_Session::refresh($jar,$p['account'],$generation);}
-    }
-    private static function action_checkpoint($job,$progress,$extra=array()) {
-        global $wpdb;
-        $values=array_merge(array('state'=>'external_pending','progress'=>wp_json_encode($progress),'error_text'=>'','lease'=>'','available'=>time(),'touched'=>time()),$extra);
-        $changed=$wpdb->update(Crolord_Publisher_Store::table(),$values,array('id'=>$job['id'],'state'=>$job['state'],'lease'=>$job['lease'],'remote_ids'=>$job['remote_ids']));
-        if(!$changed){throw new RuntimeException('任务状态已变化，请刷新后检查，未重复发表。');}
-    }
-    public static function action($job,$op) {
-        $ids=json_decode($job['remote_ids'],true)?:array();$p=json_decode($job['payload'],true);$progress=json_decode($job['progress'],true)?:array();
-        if($op==='weibo_migrate'){
-            if(self::web($p)||$ids||!in_array($job['state'],array('manual_ready','failed','cancelled'),true)||!empty($progress['weibo']['publish_started'])){return new WP_Error('weibo_migrate','只能切换尚未发布、没有平台 ID 的旧素材任务。');}
-            $s=get_post_meta($job['post_id'],'_crolord_publisher_selection',true);
-            if(!is_array($s)||!in_array('weibo',$s['platforms']??array(),true)||($s['weibo_delivery']??'')!=='web'){return new WP_Error('weibo_migrate','先在文章中选择微博“服务器自动发布”，保存后再切换此任务。');}
-            $s['requested_by']=get_current_user_id();$prepared=Crolord_Publisher::bind(Crolord_Publisher::for_platform(Crolord_Publisher::snapshot($job['post_id'],$s),'weibo'),'weibo');$valid=self::validate($prepared);
-            if(is_wp_error($valid)){return $valid;}
-            $audit=array('weibo_migration'=>array('by'=>get_current_user_id(),'at'=>time(),'previous_payload'=>$p,'previous_progress'=>$progress,'previous_state'=>$job['state']));
-            $when=max(time(),(int)$prepared['not_before']);self::action_checkpoint($job,$audit,array('payload'=>wp_json_encode($prepared),'state'=>$when>time()?'scheduled':'queued','available'=>$when));Crolord_Publisher::due($job['id'],$when);return 1;
+        } catch (Crolord_Publisher_Weibo_Connection_Error $error) {
+            Crolord_Publisher_Weibo_Session::record_health($generation, $error);
+            throw $error;
+        } finally {
+            unset($GLOBALS['cp_weibo_owner']);
+            if ($identity) { Crolord_Publisher_Weibo_Session::refresh($jar, $p['account'], $generation); }
         }
-        if($op==='weibo_check'){
-            if(!$ids){return new WP_Error('weibo_id','尚无微博帖子 ID，请先在平台核对；不会自动重复发表。');}
-            if(in_array($job['state'],array('running','publishing'),true)){return new WP_Error('weibo_busy','任务正在运行，请等待当前核对完成。');}
-            self::action_checkpoint($job,$progress);return 1;
-        }
-        if($op==='reconcile'){
-            if($job['state']!=='unknown'||$ids){return new WP_Error('weibo_state','此任务不能登记其他帖子 ID。');}
-            $id=trim((string)wp_unslash($_POST['receipt']??''));$jar=Crolord_Publisher_Weibo_Session::jar();$receipt=self::receipt($p,$id,$jar);
-            $progress['weibo']['url']=$receipt['url'];$progress['weibo']['phase']='verified';self::action_checkpoint($job,$progress,array('state'=>'succeeded','remote_ids'=>wp_json_encode(array($id))));return 1;
-        }
-        if($op==='reset_unknown'&&$job['state']==='unknown'&&!$ids&&!empty($_POST['absent'])){unset($progress['weibo']['publish_started']);$progress['weibo']['absence_confirmed_by']=get_current_user_id();$progress['weibo']['absence_confirmed_at']=time();self::action_checkpoint($job,$progress,array('state'=>'queued'));return 1;}
-        if($ids&&in_array($op,array('retry','refresh','reset_unknown','cancel','reschedule'),true)){return new WP_Error('weibo_received','已有微博帖子 ID，只能检查同一帖的结果，不能再次发表。');}
-        return null;
     }
 }

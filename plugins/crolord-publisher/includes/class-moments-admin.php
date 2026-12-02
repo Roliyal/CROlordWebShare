@@ -1,53 +1,178 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
-/** Independent personal-WeChat workspace. Retired Publisher jobs remain read-only. */
+/** Manage the personal WeChat account and its publishing tasks in Publisher. */
 final class Crolord_Publisher_Moments_Admin {
-    const SLUG = 'crolord-publisher-moments';
     const NONCE = 'crolord_publisher_moments_ajax';
     public static function boot() {
-        add_action('admin_menu', function () {
-            add_management_page('Publisher 朋友圈', 'Publisher 朋友圈', 'crolord_publish_social', self::SLUG, array(__CLASS__, 'render'));
-        });
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('wp_ajax_crolord_publisher_moments', array(__CLASS__, 'ajax'));
+        add_action('admin_post_crolord_publisher_moments_automatic', array(__CLASS__, 'save_automatic'));
+    }
+
+    public static function save_automatic() {
+        if (!current_user_can('manage_options') || !current_user_can('crolord_publish_social')) { wp_die('没有自动同步设置权限。', '', array('response' => 403)); }
+        check_admin_referer('crolord_publisher_moments_automatic');
+        try { Crolord_Publisher_Moments_Sync::set_enabled(!empty($_POST['automatic'])); }
+        catch (RuntimeException $e) { wp_die(esc_html($e->getMessage()), '', array('back_link' => true, 'response' => 409)); }
+        wp_safe_redirect(add_query_arg('saved', '1', Crolord_Publisher_Admin::moments_url()));
+        exit;
     }
     public static function assets($hook) {
-        if ($hook !== 'tools_page_' . self::SLUG || !current_user_can('crolord_publish_social')) { return; }
+        if (!Crolord_Publisher_Admin::is_moments_screen($hook)) { return; }
         wp_enqueue_media();
-        wp_enqueue_style('crolord-publisher-moments', plugins_url('assets/moments.css', CROLORD_PUBLISHER_FILE), array(), CROLORD_PUBLISHER_VERSION);
+        wp_enqueue_style('crolord-publisher-moments', plugins_url('assets/moments.css', CROLORD_PUBLISHER_FILE), array('crolord-publisher'), CROLORD_PUBLISHER_VERSION);
         wp_enqueue_script('crolord-publisher-moments', plugins_url('assets/moments.js', CROLORD_PUBLISHER_FILE), array('media-views'), CROLORD_PUBLISHER_VERSION, true);
-        $config = Crolord_Publisher_Moments_Service::public_config();
         wp_localize_script('crolord-publisher-moments', 'CrolordMoments', array(
             'ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce(self::NONCE),
             'canManage' => current_user_can('manage_options'),
-            'config' => array('configured' => !empty($config['configured']), 'enabled' => !empty($config['enabled']),
-                'transport' => (string) ($config['transport'] ?? 'native'), 'device_restriction_reported' => !empty($config['device_restriction_reported']), 'restriction_message' => (string) ($config['restriction_message'] ?? '')),
+            'config' => self::client_config(Crolord_Publisher_Moments_Service::public_config()),
         ));
     }
+
+    private static function client_config($config) {
+        $transport = $config['transport'] ?? 'native';
+        $region = $config['region_id'] ?? '';
+        $aid = $config['aid'] ?? '';
+        $has_region = (is_string($region) || is_int($region)) && preg_match('/^[0-9]{2,8}$/D', (string) $region);
+        $has_aid = is_string($aid) && preg_match('/^[0-9]{6}$/D', $aid);
+        $route_ready = $transport === 'native'
+            || ($transport === 'gewe' && ($has_region || $has_aid) && ($region === '' || $has_region) && ($aid === '' || $has_aid));
+        return array(
+            'configured' => !empty($config['configured']),
+            'enabled' => !empty($config['enabled']),
+            'transport' => $transport,
+            'route_ready' => $route_ready,
+            'device_restriction_reported' => !empty($config['device_restriction_reported']),
+        );
+    }
+
     public static function render() {
         if (!current_user_can('crolord_publish_social')) { wp_die('没有朋友圈发布权限。', '', array('response' => 403)); }
         $config = Crolord_Publisher_Moments_Service::public_config();
-        echo '<div class="wrap cp-moments" id="cp-moments"><h1>Publisher 朋友圈</h1><p class="cp-moments-intro">通过自托管节点连接个人微信；发布类型按节点当前能力开放。</p><p class="cp-moments-notice" role="status" aria-live="polite"></p>';
-        echo '<section class="cp-moments-account"><h2>微信账号</h2><p class="cp-moments-status" aria-live="polite">正在检测登录状态…</p><div class="cp-moments-actions">';
-        if (current_user_can('manage_options')) {
-            echo '<button type="button" class="button" data-moments-action="login">扫码连接</button>';
-        }
-        echo '<button type="button" class="button" data-moments-action="status">检测登录状态</button>';
-        if (current_user_can('manage_options')) {
-            echo '<button type="button" class="button" data-moments-action="disconnect">断开连接</button><button type="button" class="button" data-moments-action="report_device_restriction">手机提示设备限制，暂停发布</button>';
-        }
-        echo '</div><p class="cp-moments-capabilities" aria-live="polite">正在读取发布能力…</p><p class="cp-moments-restriction" role="status" hidden></p><div class="cp-moments-login" hidden><img alt="使用本人微信扫描登录二维码" width="220" height="220"><p>请用需要发布朋友圈的微信扫码，并在手机上确认。</p></div></section>';
-        if (current_user_can('manage_options')) {
-            echo '<details class="cp-moments-config"' . (empty($config['configured']) ? ' open' : '') . '><summary>执行服务设置</summary><p>同容器部署会自动完成本机连接设置，打开本页后可直接点“扫码连接”。扫码不需要地区编码或第三方协议账号。</p><form id="cp-moments-config-form"><input type="hidden" name="transport" value="native"><label>服务地址<input type="url" name="endpoint" value="' . esc_attr($config['endpoint'] ?? '') . '" placeholder="http://127.0.0.1:6175" autocomplete="off" required></label><label>连接密钥<input type="password" name="token" value="" autocomplete="new-password" placeholder="留空保留已保存的密钥"></label><p class="cp-moments-help">登录与朋友圈发布分别检测。未启用的类型无法建立发布任务；实验协议须先在节点开启，再用本人账号验证。</p><label class="cp-moments-check"><input type="checkbox" name="enabled" value="1" ' . checked(!empty($config['enabled']), true, false) . '> 允许发布新任务</label><p class="cp-moments-help">报告设备限制后，重新勾选并保存只代表你恢复本站调度，不代表微信限制已解除。</p><button type="submit" class="button">保存连接设置</button></form></details>';
-        }
-        echo '<section class="cp-moments-compose"><h2>新朋友圈</h2><form id="cp-moments-compose-form"><label>内容类型<select name="format"><option value="text">文字</option><option value="images">图片</option><option value="video">视频</option><option value="link">文章链接</option></select></label><label>朋友圈文字<textarea name="text" rows="5" maxlength="2000" placeholder="写下要分享的内容"></textarea></label><div class="cp-moments-image-fields" hidden><button type="button" class="button" data-moments-media="images">选择图片</button><span class="cp-moments-help">最多 9 张 JPEG / PNG，单张 10MiB</span><div class="cp-moments-images"></div></div><div class="cp-moments-video-fields" hidden><div class="cp-moments-actions"><button type="button" class="button" data-moments-media="video">选择 MP4 视频</button><button type="button" class="button" data-moments-media="cover">选择视频封面</button></div><p class="cp-moments-help">MP4 上限 8MiB，JPEG / PNG 封面上限 2MiB。</p><p class="cp-moments-video-name"></p><div class="cp-moments-cover"></div></div><div class="cp-moments-link-fields" hidden><label>公开文章<select name="post_id"><option value="">选择文章</option>';
+        $can_manage = current_user_can('manage_options');
         $posts = get_posts(array('post_type' => 'post', 'post_status' => 'publish', 'has_password' => false, 'numberposts' => 100, 'orderby' => 'date', 'order' => 'DESC', 'suppress_filters' => false));
-        foreach ($posts as $post) {
-            if (!current_user_can('edit_post', $post->ID)) { continue; }
-            echo '<option value="' . (int) $post->ID . '">' . esc_html(get_the_title($post)) . '</option>';
-        }
-        echo '</select></label><p class="cp-moments-help">使用文章公开链接；标题、摘要与分享图由网站读取。</p></div><button type="submit" class="button button-primary cp-moments-publish" disabled>发布到朋友圈</button><p class="cp-moments-help">仅在点击发布后创建任务；平台接收与发布成功分别显示。</p></form></section><section class="cp-moments-history"><div class="cp-moments-history-head"><h2>发布记录</h2><button type="button" class="button" data-moments-action="jobs">刷新记录</button></div><div class="cp-moments-jobs" aria-live="polite"><p>正在读取…</p></div></section></div>';
+        ?>
+        <div class="cp-moments" id="cp-moments">
+            <p class="cp-moments-notice" role="status"></p>
+            <div class="cp-moments-layout">
+                <div class="cp-moments-connection">
+                    <section class="cp-admin-card cp-moments-account">
+                        <h2>微信账号</h2>
+                        <p class="cp-moments-status" aria-live="polite">正在检查登录状态…</p>
+                        <div class="cp-moments-actions">
+                            <?php if ($can_manage) : ?>
+                                <button type="button" class="button button-primary" data-moments-action="login">扫码连接</button>
+                            <?php endif; ?>
+                            <button type="button" class="button" data-moments-action="status">检查登录状态</button>
+                        </div>
+                        <p class="cp-moments-capabilities" aria-live="polite"></p>
+                        <p class="cp-moments-restriction" role="status" hidden></p>
+                        <div class="cp-moments-login" hidden>
+                            <img alt="微信登录二维码" width="220" height="220">
+                            <p>用发布朋友圈的微信扫码，并在手机上确认。</p>
+                        </div>
+                        <?php if ($can_manage) : ?>
+                            <div class="cp-moments-actions cp-moments-account-actions">
+                                <button type="button" class="button button-link" data-moments-action="disconnect">断开连接</button>
+                                <button type="button" class="button button-link" data-moments-action="report_device_restriction">报告设备限制并暂停发布</button>
+                            </div>
+                        <?php endif; ?>
+                    </section>
+
+                    <?php if ($can_manage) : ?>
+                        <section class="cp-admin-card cp-moments-automatic">
+                            <h2>文章自动同步</h2>
+                            <?php if (isset($_GET['saved']) && $_GET['saved'] === '1') : ?>
+                                <p role="status">已保存自动同步设置。</p>
+                            <?php endif; ?>
+                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                <input type="hidden" name="action" value="crolord_publisher_moments_automatic">
+                                <?php wp_nonce_field('crolord_publisher_moments_automatic'); ?>
+                                <label class="cp-moments-check">
+                                    <input type="checkbox" name="automatic" value="1" <?php checked((bool) Crolord_Publisher_Moments_Sync::enabled_since()); ?>>
+                                    新文章默认同步到朋友圈
+                                </label>
+                                <p class="cp-moments-help">可在文章编辑页修改单篇的同步方式。</p>
+                                <button type="submit" class="button">保存自动同步</button>
+                            </form>
+                        </section>
+
+                        <details class="cp-admin-card cp-moments-config"<?php if (empty($config['configured'])) echo ' open'; ?>>
+                            <summary>执行服务设置</summary>
+                            <form id="cp-moments-config-form" method="post">
+                                <input type="hidden" name="transport" value="<?php echo ($config['transport'] ?? '') === 'gewe' ? 'gewe' : 'native'; ?>">
+                                <label>服务地址
+                                    <input type="url" name="endpoint" value="<?php echo esc_attr($config['endpoint'] ?? ''); ?>" placeholder="http://127.0.0.1:6175" autocomplete="off" required>
+                                </label>
+                                <label>连接密钥
+                                    <input type="password" name="token" autocomplete="new-password" placeholder="留空保留当前密钥">
+                                </label>
+                                <label class="cp-moments-check">
+                                    <input type="checkbox" name="enabled" value="1" <?php checked(!empty($config['enabled'])); ?>>
+                                    允许发布新任务
+                                </label>
+                                <button type="submit" class="button">保存连接设置</button>
+                            </form>
+                        </details>
+                    <?php endif; ?>
+                </div>
+
+                <div class="cp-moments-publishing">
+                    <section class="cp-admin-card cp-moments-compose">
+                        <h2>发朋友圈</h2>
+                        <form id="cp-moments-compose-form" method="post">
+                            <label>内容类型
+                                <select name="format">
+                                    <option value="text">文字</option>
+                                    <option value="images">图片</option>
+                                    <option value="video">视频</option>
+                                    <option value="link">文章链接</option>
+                                </select>
+                            </label>
+                            <label>朋友圈文字
+                                <textarea name="text" rows="5" maxlength="2000"></textarea>
+                            </label>
+                            <div class="cp-moments-image-fields" hidden>
+                                <button type="button" class="button" data-moments-media="images">选择图片</button>
+                                <p class="cp-moments-help">最多 9 张 JPEG 或 PNG，单张上限 10 MiB。</p>
+                                <div class="cp-moments-images"></div>
+                            </div>
+                            <div class="cp-moments-video-fields" hidden>
+                                <div class="cp-moments-actions">
+                                    <button type="button" class="button" data-moments-media="video">选择 MP4 视频</button>
+                                    <button type="button" class="button" data-moments-media="cover">选择视频封面</button>
+                                </div>
+                                <p class="cp-moments-help">视频上限 8 MiB，JPEG 或 PNG 封面上限 2 MiB。</p>
+                                <p class="cp-moments-video-name"></p>
+                                <div class="cp-moments-cover"></div>
+                            </div>
+                            <div class="cp-moments-link-fields" hidden>
+                                <label>公开文章
+                                    <select name="post_id">
+                                        <option value="">选择文章</option>
+                                        <?php foreach ($posts as $post) : ?>
+                                            <?php if (!current_user_can('edit_post', $post->ID)) continue; ?>
+                                            <option value="<?php echo (int) $post->ID; ?>"><?php echo esc_html(get_the_title($post)); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </label>
+                            </div>
+                            <button type="submit" class="button button-primary cp-moments-publish" disabled>发布到朋友圈</button>
+                        </form>
+                    </section>
+
+                    <section class="cp-admin-card cp-moments-history">
+                        <div class="cp-moments-history-head">
+                            <h2>发布记录</h2>
+                            <button type="button" class="button" data-moments-action="jobs">刷新记录</button>
+                        </div>
+                        <div class="cp-moments-jobs" aria-live="polite"><p>正在读取记录…</p></div>
+                    </section>
+                </div>
+            </div>
+        </div>
+        <?php
     }
     private static function input() {
         $input = wp_unslash($_POST);
@@ -79,9 +204,9 @@ final class Crolord_Publisher_Moments_Admin {
             switch ($operation) {
                 case 'config':
                     $input = wp_unslash($_POST);
-                    Crolord_Publisher_Moments_Service::save_config(array('endpoint' => $input['endpoint'] ?? '', 'token' => $input['token'] ?? '',
+                    $config = Crolord_Publisher_Moments_Service::save_config(array('endpoint' => $input['endpoint'] ?? '', 'token' => $input['token'] ?? '',
                         'transport' => $input['transport'] ?? 'native', 'enabled' => !empty($input['enabled'])));
-                    $result = Crolord_Publisher_Moments_Service::public_config(); break;
+                    $result = self::client_config($config); break;
                 case 'report_device_restriction': $result = Crolord_Publisher_Moments_Service::report_device_restriction(); break;
                 case 'login': $result = Crolord_Publisher_Moments_Service::start_login(); break;
                 case 'login_poll':

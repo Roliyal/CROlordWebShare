@@ -94,11 +94,21 @@ final class Crolord_Publisher_Weibo_Native {
         }finally{if(empty($s['done'])){self::retain($key,$s);}}
     }
     public static function step($job,$p,$progress){$valid=self::validate($p,!empty(json_decode($job['remote_ids'],true)));if(is_wp_error($valid)){throw new RuntimeException($valid->get_error_message());}Crolord_Publisher_Weibo::step($job,$p,$progress);}
+
+    public static function can_migrate($job, $payload, $progress, $ids) {
+        if (self::route($payload) || $ids || !in_array($job['state'], array('manual_ready', 'failed', 'cancelled', 'queued', 'scheduled'), true)) {
+            return false;
+        }
+        foreach (array('weibo', 'weibo_api', 'weibo_browser') as $key) {
+            if (!empty($progress[$key]['publish_started'])) { return false; }
+        }
+        return true;
+    }
+
     public static function action($job,$op){
         $p=json_decode($job['payload'],true);$progress=json_decode($job['progress'],true)?:array();$ids=json_decode($job['remote_ids'],true)?:array();
         if($op==='weibo_php_migrate'){
-            foreach(array('weibo','weibo_api','weibo_browser')as$key){if(!empty($progress[$key]['publish_started'])){throw new RuntimeException('此任务可能已发表，保留发送意图，不换通道重发。');}}
-            if(self::route($p)||$ids||!in_array($job['state'],array('manual_ready','failed','cancelled','queued','scheduled'),true)){throw new RuntimeException('只迁移确定未发表、没有平台 ID 的旧任务。');}
+            if (!self::can_migrate($job, $p, $progress, $ids)) { throw new RuntimeException('只迁移确定未发表、没有平台 ID 的旧任务。'); }
             $s=get_post_meta($job['post_id'],'_crolord_publisher_selection',true);if(!is_array($s)||!in_array('weibo',$s['platforms']??array(),true)||($s['weibo_delivery']??'')!=='php'){throw new RuntimeException('请先保存原文章的 Publisher 同步设置，再迁移旧任务。');}$s['requested_by']=get_current_user_id();$fresh=Crolord_Publisher::bind(Crolord_Publisher::for_platform(Crolord_Publisher::snapshot($job['post_id'],$s),'weibo'),'weibo');$fresh['not_before']=max((int)($p['not_before']??0),(int)$fresh['not_before'],(int)$job['available'],(int)($progress['retry_after']??0));$valid=self::validate($fresh);if(is_wp_error($valid)){throw new RuntimeException($valid->get_error_message());}
             $audit=array('php_migration'=>array('at'=>time(),'by'=>get_current_user_id(),'previous_payload'=>$p,'previous_progress'=>$progress,'previous_runner'=>$job['runner']??'php'));self::write($job,array('runner'=>'php','payload'=>wp_json_encode($fresh),'progress'=>wp_json_encode($audit),'state'=>$fresh['not_before']>time()?'scheduled':'queued','available'=>max(time(),$fresh['not_before']),'lease'=>'','error_text'=>''));Crolord_Publisher::due($job['id'],$fresh['not_before']);return true;
         }

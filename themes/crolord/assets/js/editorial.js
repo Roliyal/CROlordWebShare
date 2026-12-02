@@ -1,5 +1,44 @@
 (function () {
     'use strict';
+    // Sample the quiet left margin of the displayed cover where it fades into the card.
+    function matchStockCoverBackground(image) {
+        if (!image.naturalWidth || !image.naturalHeight) return;
+        var canvas = document.createElement('canvas');
+        canvas.width = 8;
+        canvas.height = 12;
+        var context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) return;
+
+        try {
+            context.drawImage(image, image.naturalWidth * .03, image.naturalHeight * .18,
+                image.naturalWidth * .12, image.naturalHeight * .64, 0, 0, canvas.width, canvas.height);
+            var pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            var samples = [];
+            for (var i = 0; i < pixels.length; i += 4) {
+                if (pixels[i + 3] < 240) continue;
+                var red = pixels[i], green = pixels[i + 1], blue = pixels[i + 2];
+                samples.push({ rgb: [red, green, blue], lightness: 299 * red + 587 * green + 114 * blue });
+            }
+            if (!samples.length) return;
+            samples.sort(function (a, b) { return a.lightness - b.lightness; });
+            var rgb = samples[Math.floor(samples.length / 2)].rgb;
+            var linear = rgb.map(function (channel) {
+                var level = channel / 255;
+                return level <= .04045 ? level / 12.92 : Math.pow((level + .055) / 1.055, 2.4);
+            });
+            var luminance = .2126 * linear[0] + .7152 * linear[1] + .0722 * linear[2];
+            var card = image.parentElement;
+            card.style.setProperty('--reading-next-image-bg', 'rgb(' + rgb.join(', ') + ')');
+            card.style.setProperty('--reading-next-title-color', luminance > .24 ? 'var(--ink, #1d1d1f)' : luminance > .179 ? '#000' : '#fff');
+        } catch (error) {
+            // A cross-origin image without canvas access keeps the default surface.
+        }
+    }
+    document.querySelectorAll('.reading-next:not(.is-boughs) .reading-next-card > .roliyal-stock-cover-image').forEach(function (image) {
+        image.addEventListener('load', function () { matchStockCoverBackground(image); });
+        if (image.complete) matchStockCoverBackground(image);
+    });
+
     function fallback(event) {
         var image = event.target;
         if (image.matches && image.matches('.reading-author-portrait img')) image.remove();

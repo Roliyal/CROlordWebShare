@@ -1,10 +1,16 @@
 <?php if (!defined('ABSPATH')) exit; ?>
 <div class="wrap echoes-settings">
-    <h1>Echoes</h1>
+    <header class="echoes-settings-header">
+        <h1>Echoes</h1>
+        <nav aria-label="Echoes">
+            <a class="button" href="<?php echo esc_url(Crolord_Personal_Agent::url()); ?>">Roliyal Personal Agent</a>
+            <?php if ($page) : ?><a class="button" target="_blank" rel="noopener" href="<?php echo esc_url(get_permalink($page)); ?>">打开 Echoes</a><?php endif; ?>
+        </nav>
+    </header>
     <?php settings_errors(); ?>
     
-    <section data-echoes-account style="max-width:820px;margin:24px 0;padding:24px;border:1px solid #dedee4;border-radius:12px;background:#fff">
-        <h2 style="margin-top:0">ChatGPT 账号</h2>
+    <section data-echoes-account>
+        <h2>ChatGPT 账号</h2>
         <p data-account-status role="status"><?php echo !empty($account['connected'])?esc_html('已登录 '.($account['email']??'ChatGPT').' · '.($account['plan']??'').''):esc_html($account['message']??'尚未登录。点击下面的按钮开始。'); ?></p>
         <button type="button" class="button button-primary" data-account-login>登录 ChatGPT</button>
         <button type="button" class="button" data-account-refresh>检查登录状态</button>
@@ -17,7 +23,6 @@
         <?php if(is_readable($bridge_key)) : ?><p class="description">服务器组件已配置，无需重复安装。运行版本：<?php echo esc_html($account['version']??'尚未读取'); ?>。点击“检查登录状态”可确认连接。</p>
         <?php elseif(empty($account['connected'])) : ?><details style="margin-top:16px"><summary>首次安装服务器组件</summary><p>Docker 版已包含运行组件，由镜像自动启动，无需执行下面的安装命令。若无法连接，请检查容器启动日志与持久化目录权限。</p><p>直接安装在 Linux 服务器时，需要 Node.js 20+、Python 3.9+，运行一次：</p><pre style="white-space:pre-wrap">sudo bash /var/www/html/wp-content/plugins/crolord-chatgpt/tools/install-server.sh</pre><p>组件只监听本机 17683 端口，无需开放公网端口。安装后回到本页点击登录。</p></details><?php endif; ?>
     </section>
-    <?php if ($page) : ?><p><a class="button" target="_blank" rel="noopener" href="<?php echo esc_url(get_permalink($page)); ?>">打开 Echoes</a></p><?php endif; ?>
     <form action="options.php" method="post" data-mcp-form>
     <?php settings_fields(self::GROUP); ?>
     <?php $bailian_config=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration($settings):array('enabled'=>false);$available_models=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::merge_models($account['models']??array(),$settings):($account['models']??array()); ?>

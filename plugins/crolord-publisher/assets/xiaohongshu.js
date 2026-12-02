@@ -76,7 +76,6 @@
             output.textContent = info.message;
             text('.cp-xhs-report', info.inspection?.report);
             if (operation === 'connect' || operation === 'disconnect') field.value = '';
-            document.dispatchEvent(new CustomEvent('crolord-publisher-xhs-changed'));
         } catch (error) { output.textContent = error.message; }
         finally { delete data.cookie; busy = false; controls(); }
     });

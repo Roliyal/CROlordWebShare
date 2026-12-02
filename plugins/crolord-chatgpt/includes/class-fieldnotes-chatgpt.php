@@ -9,6 +9,7 @@ final class Fieldnotes_ChatGPT {
     const SHORTCODE = 'fieldnotes_chatgpt';
     const PAGE_SLUG = 'chatgpt';
     private static $instance = null;
+    private $article_preview_id = 0;
     public static function instance() { if (self::$instance === null) self::$instance = new self(); return self::$instance; }
     private static function contains_chat_shortcode($content) {
         
@@ -56,12 +57,17 @@ final class Fieldnotes_ChatGPT {
         add_action('init', array($this, 'register_shortcode'));
         add_action('wp_enqueue_scripts', array($this, 'enqueue_assets'), 20);
         add_action('template_redirect', array($this, 'prevent_page_caching'), 0);
+        if (isset($_GET[Crolord_Article::PREVIEW])) {
+            add_action('pre_get_posts', array($this, 'article_preview_query'));
+            add_action('template_redirect', array($this, 'article_preview_headers'), 0);
+        }
         add_action('admin_menu', array($this, 'admin_menu'));
         add_action('admin_init', array($this, 'register_settings'));
         add_action('admin_enqueue_scripts',array($this,'account_assets'));
         add_filter('body_class', array($this, 'body_classes'));
+        add_filter('the_content', array('Crolord_Article', 'responsive_images'), 11);
         add_filter('the_content', array($this, 'deduplicate_chat_output'), PHP_INT_MAX);
-        foreach (array('unlock','chat','lock','start','poll','cancel','upload','remove_file','approve','reset','tools','models','upload_begin','upload_chunk','upload_finish','stream','artifact') as $action) {
+        foreach (array('unlock','chat','lock','start','poll','cancel','upload','remove_file','approve','reset','tools','models','upload_begin','upload_chunk','upload_finish','stream','artifact','stock_records','draft_publication') as $action) {
             add_action('wp_ajax_fieldnotes_chatgpt_' . $action, array($this, 'ajax_' . $action));
             add_action('wp_ajax_nopriv_fieldnotes_chatgpt_' . $action, array($this, 'ajax_' . $action));
         }
@@ -77,9 +83,11 @@ final class Fieldnotes_ChatGPT {
     }
     public function account_assets($hook) {
         if($hook!=='settings_page_fieldnotes-chatgpt')return;
+        wp_enqueue_style('crolord-echoes-settings', FIELDNOTES_CHATGPT_URL . 'assets/css/admin.min.css', array(), FIELDNOTES_CHATGPT_VERSION);
         wp_enqueue_script('crolord-echoes-account',FIELDNOTES_CHATGPT_URL.'assets/js/account.min.js',array(),FIELDNOTES_CHATGPT_VERSION,true);
+        $account = Crolord_Echoes_Account::snapshot();
         $bailian=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration():array('enabled'=>false);
-        wp_localize_script('crolord-echoes-account','crolordEchoesAccount',array('ajaxUrl'=>admin_url('admin-ajax.php','relative'),'nonce'=>wp_create_nonce('crolord_echoes_account'),'models'=>Crolord_Echoes_Account::snapshot()['models']??array(),'bailianModels'=>class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::models():array(),'bailianFallback'=>!empty($bailian['enabled'])&&!empty($bailian['fallback'])));
+        wp_localize_script('crolord-echoes-account','crolordEchoesAccount',array('ajaxUrl'=>admin_url('admin-ajax.php','relative'),'nonce'=>wp_create_nonce('crolord_echoes_account'),'models'=>$account['models']??array(),'initialConnected'=>!empty($account['connected']),'bailianModels'=>class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::models():array(),'bailianFallback'=>!empty($bailian['enabled'])&&!empty($bailian['fallback'])));
     }
     private function is_chat_page() {
         $post=get_queried_object();return is_singular() && $post instanceof WP_Post && has_shortcode($post->post_content,self::SHORTCODE);
@@ -90,8 +98,8 @@ final class Fieldnotes_ChatGPT {
         $settings = is_array($settings) ? $settings : $this->settings();
         return !empty($settings['allow_http_testing']);
     }
-    private function transport_allowed() {
-        return is_ssl() || $this->http_testing_allowed();
+    private function transport_allowed($settings = null) {
+        return is_ssl() || $this->http_testing_allowed($settings);
     }
     private function chat_page() {
         $page = get_post((int) get_option('fieldnotes_chatgpt_page_id'));
@@ -103,6 +111,7 @@ final class Fieldnotes_ChatGPT {
     public function body_classes($classes) {
         $post = get_queried_object();
         if (is_singular() && $post instanceof WP_Post && has_shortcode($post->post_content, self::SHORTCODE)) $classes[] = 'fnchat-page';
+        if (is_singular('post') && Crolord_Article::managed($post)) $classes[] = 'roliyal-agent-article';
         return array_values(array_unique($classes));
     }
     public function register_shortcode() {
@@ -131,38 +140,83 @@ final class Fieldnotes_ChatGPT {
     }
     public function render_shortcode() {
         $page=$this->chat_page();$page_id=$page?(int)$page->ID:0;$settings=$this->settings();
-        $password_ready=!empty($settings['password_hash']);$authorized=$password_ready && $page_id && $this->has_access($page_id);
+        $password_ready=!empty($settings['password_hash']);$authorized=$password_ready && $page_id && $this->has_access($page_id, $settings);
         $backend_ready=$authorized && $this->shared_ready();
         $settings['uploads_enabled']=1;
         ob_start();include FIELDNOTES_CHATGPT_DIR.'views/chat.php';
         return '<!--fieldnotes-chatgpt:start-->'.ob_get_clean().'<!--fieldnotes-chatgpt:end-->';
     }
     public function enqueue_assets() {
-        if(!$this->is_chat_page())return;
-        $page=$this->chat_page();$authorized=$page && $this->has_access((int)$page->ID) && $this->transport_allowed();
-        wp_enqueue_style('fieldnotes-chatgpt',FIELDNOTES_CHATGPT_URL.'assets/css/'.($authorized?'chat':'gate').'.min.css',array(),FIELDNOTES_CHATGPT_VERSION);
-        if($authorized){
-            wp_enqueue_script('fieldnotes-chatgpt-parser',FIELDNOTES_CHATGPT_URL.'assets/vendor/markdown-it.min.js',array(),FIELDNOTES_CHATGPT_VERSION,true);
-            wp_enqueue_script('fieldnotes-chatgpt-rich-text',FIELDNOTES_CHATGPT_URL.'assets/js/rich-text.min.js',array('fieldnotes-chatgpt-parser'),FIELDNOTES_CHATGPT_VERSION,true);
-            wp_enqueue_script('fieldnotes-chatgpt-tool-picker',FIELDNOTES_CHATGPT_URL.'assets/js/tool-picker.min.js',array(),FIELDNOTES_CHATGPT_VERSION,true);
-            wp_enqueue_script('fieldnotes-chatgpt-reply-actions',FIELDNOTES_CHATGPT_URL.'assets/js/reply-actions.min.js',array(),FIELDNOTES_CHATGPT_VERSION,true);
+        if (!$this->is_chat_page()) {
+            if (is_singular('post')) {
+                $post = get_queried_object();
+                if ($post instanceof WP_Post && (Crolord_Article::managed($post) || preg_match('/roliyal-article-|\[roliyal_diagram\b/', $post->post_content))) {
+                    wp_enqueue_style('roliyal-article', FIELDNOTES_CHATGPT_URL . 'assets/css/article.css', array(), FIELDNOTES_CHATGPT_VERSION);
+                }
+            }
+            return;
         }
-        wp_enqueue_script('fieldnotes-chatgpt',FIELDNOTES_CHATGPT_URL.'assets/js/'.($authorized?'chat':'gate').'.min.js',$authorized?array('fieldnotes-chatgpt-rich-text','fieldnotes-chatgpt-tool-picker','fieldnotes-chatgpt-reply-actions'):array(),FIELDNOTES_CHATGPT_VERSION,true);
-        wp_localize_script('fieldnotes-chatgpt','fieldnotesChatGPT',array(
-            'ajaxUrl'=>admin_url('admin-ajax.php','relative'),'nonce'=>wp_create_nonce('fieldnotes_chatgpt'),
-            'ready'=>$authorized && $this->shared_ready(),'timeout'=>$this->settings()['request_timeout'],'pendingLifetime'=>5400,
-            'uploadMax'=>min(128,max(1,(int)$this->settings()['max_file_mb']))*1048576,'maxFiles'=>min(12,max(1,(int)$this->settings()['max_files'])),'chunkSize'=>min(1048576,max(65536,(int)(wp_max_upload_size()/2))),'historyScope'=>hash('sha256',(string)($page?$page->ID:0).'|'.$this->settings()['password_hash']),'visitorScope'=>$authorized?$this->visitor_owner((int)$page->ID):'',
-            'strings'=>array('copy'=>'复制回复','copied'=>'已复制','copyFailed'=>'复制未完成，请选择文字复制。','networkError'=>'请求未完成，消息没有自动重发。',
-                'passwordRequired'=>'请先输入访问口令。','working'=>'正在连接…','enter'=>'进入对话')));
+        $page = $this->chat_page();
+        $settings = $this->settings();
+        $authorized = $page && $this->has_access((int) $page->ID, $settings) && $this->transport_allowed($settings);
+        $gate_file = FIELDNOTES_CHATGPT_DIR . 'assets/css/gate.min.css';
+        $gate_css = !$authorized && is_readable($gate_file) ? file_get_contents($gate_file) : false;
+        if ($gate_css && !preg_match('~</style|@import|\burl\s*\(~i', $gate_css)) {
+            wp_register_style('fieldnotes-chatgpt', false, array(), FIELDNOTES_CHATGPT_VERSION);
+            wp_enqueue_style('fieldnotes-chatgpt');
+            wp_add_inline_style('fieldnotes-chatgpt', $gate_css);
+        } else {
+            wp_enqueue_style('fieldnotes-chatgpt',FIELDNOTES_CHATGPT_URL.'assets/css/'.($authorized?'chat':'gate').'.min.css',array(),FIELDNOTES_CHATGPT_VERSION);
+        }
+        $browser = array(
+            'ajaxUrl' => admin_url('admin-ajax.php', 'relative'),
+            'nonce' => wp_create_nonce('fieldnotes_chatgpt'),
+            'strings' => array('networkError' => '请求未完成，消息没有自动重发。', 'passwordRequired' => '请先输入访问口令。',
+                'working' => '正在连接…', 'enter' => '进入对话'),
+        );
+        if (!$authorized) {
+            wp_enqueue_script('fieldnotes-chatgpt', FIELDNOTES_CHATGPT_URL . 'assets/js/gate.min.js', array(), FIELDNOTES_CHATGPT_VERSION, true);
+            wp_localize_script('fieldnotes-chatgpt', 'fieldnotesChatGPT', $browser);
+            return;
+        }
+        wp_enqueue_script('fieldnotes-chatgpt-rich-text', FIELDNOTES_CHATGPT_URL . 'assets/js/rich-text.min.js', array(), FIELDNOTES_CHATGPT_VERSION, true);
+        wp_enqueue_script('fieldnotes-chatgpt-tool-picker', FIELDNOTES_CHATGPT_URL . 'assets/js/tool-picker.min.js', array(), FIELDNOTES_CHATGPT_VERSION, true);
+        wp_enqueue_script('fieldnotes-chatgpt-reply-actions', FIELDNOTES_CHATGPT_URL . 'assets/js/reply-actions.min.js', array(), FIELDNOTES_CHATGPT_VERSION, true);
+        wp_enqueue_script('fieldnotes-chatgpt-stock-form', FIELDNOTES_CHATGPT_URL . 'assets/js/stock-form.min.js', array(), FIELDNOTES_CHATGPT_VERSION, true);
+        wp_enqueue_script('fieldnotes-chatgpt-article-form', FIELDNOTES_CHATGPT_URL . 'assets/js/article-form.min.js', array('fieldnotes-chatgpt-stock-form'), FIELDNOTES_CHATGPT_VERSION, true);
+        wp_enqueue_script('fieldnotes-chatgpt-publication', FIELDNOTES_CHATGPT_URL . 'assets/js/draft-publication.js', array(), FIELDNOTES_CHATGPT_VERSION, true);
+        wp_enqueue_script('fieldnotes-chatgpt', FIELDNOTES_CHATGPT_URL . 'assets/js/chat.min.js', array(
+            'fieldnotes-chatgpt-rich-text', 'fieldnotes-chatgpt-tool-picker', 'fieldnotes-chatgpt-reply-actions',
+            'fieldnotes-chatgpt-article-form', 'fieldnotes-chatgpt-publication',
+        ), FIELDNOTES_CHATGPT_VERSION, true);
+        $agent_owner = Crolord_Personal_Agent::is_owner();
+        $visitor = $this->visitor_owner((int) $page->ID, $settings);
+        $agent_enabled = Crolord_Personal_Agent::enabled();
+        $browser['strings'] += array('copy' => '复制回复', 'copied' => '已复制', 'copyFailed' => '复制未完成，请选择文字复制。');
+        $browser += array(
+            'markdownUrl' => add_query_arg('ver', FIELDNOTES_CHATGPT_VERSION, FIELDNOTES_CHATGPT_URL . 'assets/vendor/markdown-it.min.js'),
+            'ready' => $this->shared_ready(), 'timeout' => $settings['request_timeout'], 'pendingLifetime' => 5400,
+            'uploadMax' => min(128, max(1, (int) $settings['max_file_mb'])) * 1048576,
+            'maxFiles' => min(12, max(1, (int) $settings['max_files'])),
+            'chunkSize' => min(1048576, max(65536, (int) (wp_max_upload_size() / 2))),
+            'historyScope' => hash('sha256', (string) $page->ID . '|' . $settings['password_hash'] . ($agent_owner ? '|' . $visitor : '')),
+            'visitorScope' => $visitor, 'personalAgent' => $agent_enabled,
+            'toolScope' => hash_hmac('sha256', serialize(array($visitor, $agent_owner, $agent_enabled,
+                $settings['echoes_mcp'] ?? array(), Crolord_Personal_Agent::config()['policy'])), wp_salt('auth')),
+        );
+        wp_localize_script('fieldnotes-chatgpt', 'fieldnotesChatGPT', $browser);
     }
-    private function require_access($download=false) {
+    private function require_access($download=false, &$page_id=null) {
         nocache_headers();$this->verify_nonce($download);$page=$this->chat_page();
         if(!$this->transport_allowed() || !$page || !$this->has_access((int)$page->ID))wp_send_json_error(array('message'=>'访问已锁定，请刷新页面后重新输入口令。','code'=>'session_expired'),403);
-        return $this->visitor_owner((int)$page->ID);
+        $page_id=(int)$page->ID;
+        return $this->visitor_owner($page_id);
     }
      
-    private function visitor_owner($page_id) {
-        $settings=$this->settings();$value=$_COOKIE[self::WORKSPACE_COOKIE]??'';
+    private function visitor_owner($page_id, $settings = null) {
+        if (Crolord_Personal_Agent::is_owner()) return Crolord_Personal_Agent::scope($page_id);
+        $settings = $settings ?? $this->settings();
+        $value = $_COOKIE[self::WORKSPACE_COOKIE] ?? '';
         if(is_string($value)&&preg_match('/^([0-9]{10})\.([a-f0-9]{64})\.([a-f0-9]{64})$/D',$value,$parts)){
             $expires=(int)$parts[1];$signature=hash_hmac('sha256','workspace|'.$parts[1].'|'.$parts[2].'|'.$page_id.'|'.$settings['password_hash'],wp_salt('auth'));
             if($expires>=time()&&$expires<=time()+30*DAY_IN_SECONDS+60&&hash_equals($signature,$parts[3]))return $parts[2];
@@ -214,15 +268,29 @@ final class Fieldnotes_ChatGPT {
         }
         exit;
     }
-    public function unsupported_capability() {
-        $this->require_access();wp_send_json_error(array('message'=>'共享服务尚未接通这项功能。','code'=>'shared_capability_unavailable'),503);
-    }
     public function ajax_start() { $this->ajax_chat(true); }
     public function ajax_poll() { $this->job_action('poll'); }
     public function ajax_cancel() { $this->job_action('cancel'); }
     public function ajax_approve() { $this->job_action('approve'); }
+    public function ajax_draft_publication() {
+        $this->require_access(false, $page_id);
+        $link = is_string($_POST['draft'] ?? null) ? wp_unslash($_POST['draft']) : '';
+        $confirm = array_key_exists('confirmation', $_POST) ? array(
+            'nonce' => is_string($_POST['confirmation']) ? wp_unslash($_POST['confirmation']) : '',
+            'version' => is_string($_POST['version'] ?? null) ? wp_unslash($_POST['version']) : '',
+        ) : null;
+        $result = Crolord_Article::draft_publication($link, $page_id, $this->settings()['password_hash'], $_COOKIE[self::COOKIE], $confirm);
+        if (is_wp_error($result)) $this->publication_error($result);
+        wp_send_json_success($result);
+    }
+
+    private function publication_error($error) {
+        $code = $error->get_error_code();
+        wp_send_json_error(array('message' => $error->get_error_message(), 'code' => $code), $code === 'publication_forbidden' ? 403 : 409);
+    }
+
     private function job_action($operation) {
-        $owner=$this->require_access();
+        $owner=$this->require_access(false, $page_id);
         $id=isset($_POST['request_id'])&&is_string($_POST['request_id'])?wp_unslash($_POST['request_id']):'';
         if(!preg_match('/^[a-f0-9]{32,64}$/D',$id))wp_send_json_error(array('message'=>'请求标识无效。'),400);
         $payload=array('visitor'=>$owner,'request_id'=>$id);
@@ -230,15 +298,90 @@ final class Fieldnotes_ChatGPT {
             $call=isset($_POST['call_id'])&&is_string($_POST['call_id'])?wp_unslash($_POST['call_id']):'';
             if(!preg_match('/^[a-f0-9]{32}$/D',$call))wp_send_json_error(array('message'=>'工具确认标识无效。'),400);
             $payload['call_id']=$call;$payload['allow']=($_POST['allow']??'')==='1';
+            $payload['automatic']=($_POST['automatic']??'')==='1';
+            if ($agent = Crolord_Personal_Agent::request($page_id)) {
+                $payload['policy'] = $agent['policy'];
+                $payload['servers'] = array_map(function ($server) {
+                    return array_intersect_key($server, array_flip(array('id', 'url', 'tools', 'wordpress_media')));
+                }, Crolord_Echoes_Account::servers());
+            }
         }
-        $this->respond(Crolord_Echoes_Account::request($operation,$payload,12));
+        $result = Crolord_Echoes_Account::request($operation, $payload, 12);
+        if ($operation === 'poll' && !is_wp_error($result)) $result = $this->with_article_preview($result, $page_id, $id);
+        $this->respond($result);
+    }
+
+    public function article_preview_query($query) {
+        if (is_admin() || !$query->is_main_query() || !$query->is_single() || !Crolord_Personal_Agent::enabled()) return;
+        $page = $this->chat_page();
+        if (!$page || !$this->transport_allowed() || !$this->has_access((int) $page->ID)) return;
+        $id = Crolord_Article::preview_id((int) $page->ID, $this->settings()['password_hash']);
+        if (!$id || $id !== (int) $query->get('p')) return;
+        $this->article_preview_id = $id;
+        $query->set('post_type', 'post');
+        $query->set('post_status', 'draft');
+        remove_action('template_redirect', 'redirect_canonical');
+    }
+
+    public function article_preview_headers() {
+        nocache_headers();
+        header('Cache-Control: private, no-store, max-age=0');
+        header('X-Robots-Tag: noindex, nofollow, noarchive');
+        header('Referrer-Policy: no-referrer');
+        if (!$this->article_preview_id) wp_die('此草稿预览链接不可用。请从 Echoes 打开预览。', '', array('response' => 404));
+    }
+
+    private function with_article_preview($result, $page_id, $request) {
+        if (($result['status'] ?? '') === 'done' && is_array($result['result'] ?? null)) {
+            $result['result'] = $this->with_article_preview($result['result'], $page_id, $request);
+            return $result;
+        }
+        if (array_key_exists('_stock_update', $result)) {
+            $update = $result['_stock_update'];
+            unset($result['_stock_update']);
+            if (($result['completed'] ?? false) === true) {
+                $saved = Crolord_Article::save_stock_update($update, $page_id, $request);
+                $action = ($update['operation'] ?? '') === 'add' ? '加仓记录' : '卖出和复盘';
+                if (is_wp_error($saved)) {
+                    $result['text'] = "{$action}未完成保存。" . $saved->get_error_message();
+                } else {
+                    $result['agent'] = array_merge($result['agent'] ?? array(), $saved);
+                    $result['text'] = isset($saved['draft_id'])
+                        ? "已在原手记补写{$action}并读回核对。可预览草稿，或直接发布。"
+                        : "{$action}已保存到原手记的修订。点击「直接发布」确认更新原文。";
+                    $checks = Crolord_Stock_Trade::review_text($update['checks'] ?? array());
+                    if ($checks !== '') $result['text'] .= "\n\n" . $checks;
+                    if (!empty($saved['red_packet_saved'])) $result['text'] .= '红包口令将随本次发布生效。';
+                }
+            }
+        }
+        if (($result['completed'] ?? false) === true && !empty($result['agent']['draft_id'])) {
+            $password_hash = $this->settings()['password_hash'];
+            $result['draft_preview'] = Crolord_Article::draft_preview($result['agent'], $page_id, $password_hash);
+            if ($result['draft_preview']) $result['draft_edit'] = get_edit_post_link((int) $result['agent']['draft_id'], 'raw');
+            $checks = Crolord_Stock_Trade::review_text($result['agent']['stock_checks'] ?? array());
+            unset($result['agent']['stock_checks']);
+            if ($result['draft_preview'] && $checks !== '') $result['text'] .= "\n\n" . $checks;
+        }
+        return $result;
     }
     private function respond($result) {
         if(is_wp_error($result))wp_send_json_error(array('message'=>$result->get_error_message(),'code'=>$result->get_error_code()),502);
         wp_send_json_success($result);
     }
+    public function ajax_stock_records() {
+        $this->require_access(false, $page_id);
+        $config = Crolord_Personal_Agent::config();
+        if (!Crolord_Personal_Agent::enabled() || !isset(Crolord_Personal_Agent::skills($config)['market-analyst'])) {
+            wp_send_json_error(array('message' => '股票手记暂未启用。'), 403);
+        }
+        $page = min(200, absint(is_scalar($_POST['page'] ?? null) ? $_POST['page'] : 0));
+        $pinned = absint(is_scalar($_POST['id'] ?? null) ? $_POST['id'] : 0);
+        wp_send_json_success(Crolord_Stock_Trade::records((int) $config['owner'], $page_id, $this->settings()['password_hash'], $page, $pinned));
+    }
     public function ajax_models(){
         $this->require_access();$settings=$this->settings();
+        if ($error = Crolord_Personal_Agent::runtime_error()) wp_send_json_error(array('message'=>$error->get_error_message(),'code'=>$error->get_error_code()),409);
         $bailian=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration($settings):array('enabled'=>false);
         if(!empty($bailian['enabled'])){
             $runtime=Crolord_Echoes_Bailian::runtime_health();
@@ -277,7 +420,7 @@ final class Fieldnotes_ChatGPT {
     }
      
     public function ajax_stream(){
-        $owner=$this->require_access();$id=is_string($_POST['request_id']??null)?wp_unslash($_POST['request_id']):'';
+        $owner=$this->require_access(false, $page_id);$id=is_string($_POST['request_id']??null)?wp_unslash($_POST['request_id']):'';
         if(!preg_match('/^[a-f0-9]{32,64}$/D',$id))wp_send_json_error(array('message'=>'请求标识无效。'),400);
         if(function_exists('set_time_limit'))@set_time_limit(16);
         @ini_set('zlib.output_compression','0');while(ob_get_level())ob_end_clean();
@@ -287,11 +430,11 @@ final class Fieldnotes_ChatGPT {
             $result=Crolord_Echoes_Account::request('poll',array('visitor'=>$owner,'request_id'=>$id),2);
             if(is_wp_error($result)){echo 'data: '.wp_json_encode(array('stream_error'=>$result->get_error_message()))."\n\n";flush();break;}
             $encoded=wp_json_encode($result);if($encoded!==$last){
-                $last=$encoded;$event=$result;$current=is_string($result['partial']??null)?$result['partial']:'';
+                $last=$encoded;$event=$this->with_article_preview($result, $page_id, $id);$current=is_string($result['partial']??null)?$result['partial']:'';
                 if($partial!==''&&strpos($current,$partial)===0){unset($event['partial']);$event['delta']=substr($current,strlen($partial));}
                 $partial=$current;
                 if($compact&&!in_array($result['status']??'',array('done','failed','cancelled'),true)){
-                    foreach(array('activity','sources','references','phase','stage','timeout','artifacts','artifact_notices') as $field){
+                    foreach(array('activity','sources','references','phase','stage','timeout','artifacts','artifact_notices','agent') as $field){
                         if(!array_key_exists($field,$event))continue;$value=wp_json_encode($event[$field]);
                         if(array_key_exists($field,$metadata)&&$metadata[$field]===$value)unset($event[$field]);else $metadata[$field]=$value;
                     }
@@ -304,8 +447,11 @@ final class Fieldnotes_ChatGPT {
         exit;
     }
     public function ajax_tools() {
-        $this->require_access();
-        $this->respond(Crolord_Echoes_Account::request('tools',array('mcp_servers'=>Crolord_Echoes_Account::servers()),110));
+        $this->require_access(false, $page_id);
+        if ($error = Crolord_Personal_Agent::runtime_error()) wp_send_json_error(array('message'=>$error->get_error_message(),'code'=>$error->get_error_code()),409);
+        $agent = Crolord_Personal_Agent::request($page_id);
+        $policy = $agent ? array_intersect_key($agent, array_flip(array('role', 'policy'))) : null;
+        $this->respond(Crolord_Echoes_Account::request('tools', array('mcp_servers'=>Crolord_Echoes_Account::servers(), 'agent'=>$policy), 16));
     }
     public function ajax_upload() {
         $owner=$this->require_access();$rate='crolord_echoes_upload_'.substr($owner,0,32);$count=(int)get_transient($rate);
@@ -315,7 +461,7 @@ final class Fieldnotes_ChatGPT {
         $path=$file['tmp_name'];$size=filesize($path);
         if(!is_uploaded_file($path)||!$size||$size>min((int)$this->settings()['max_file_mb']*1048576,wp_max_upload_size()))wp_send_json_error(array('message'=>'附件超过当前上传上限。'),400);
         $name=sanitize_file_name($file['name']);$ext=strtolower(pathinfo($name,PATHINFO_EXTENSION));
-        if(!in_array($ext,array('jpg','jpeg','png','webp','gif','pdf','txt','md','csv','tsv','json','log','docx','xlsx','pptx'),true))wp_send_json_error(array('message'=>'暂不支持此格式。可上传图片、PDF、文本、DOCX、XLSX 或 PPTX。'),400);
+        if(!in_array($ext,array('jpg','jpeg','png','webp','gif','svg','pdf','txt','md','csv','tsv','json','log','docx','xlsx','pptx'),true))wp_send_json_error(array('message'=>'暂不支持此格式。可上传图片、SVG、PDF、文本、DOCX、XLSX 或 PPTX。'),400);
         if(in_array($ext,array('jpg','jpeg','png','webp','gif'),true)){
             $image=@getimagesize($path);
             if(!$image||$image[0]*$image[1]>32000000)wp_send_json_error(array('message'=>'图片无效或超过 3200 万像素，请缩小后上传。'),400);
@@ -361,8 +507,7 @@ final class Fieldnotes_ChatGPT {
         wp_send_json_success(array('message' => __('验证成功。', 'crolord-chatgpt')));
     }
     public function ajax_chat($async=false) {
-        $owner=$this->require_access();
-        if(!$this->shared_ready())wp_send_json_error(array('message'=>'共享对话服务尚未接通，请联系站主。','code'=>'shared_provider_missing'),503);
+        $owner=$this->require_access(false, $page_id);
         $settings=$this->settings();
         if(!is_ssl()&&empty($settings['allow_http_testing']))wp_send_json_error(array('message'=>'当前站点仅允许通过 HTTPS 发送消息。'),403);
         $raw=isset($_POST['messages'])&&is_string($_POST['messages'])?wp_unslash($_POST['messages']):'';
@@ -379,6 +524,28 @@ final class Fieldnotes_ChatGPT {
             $input[]=$item;$previous=$message['role'];
         }
         if($input[0]['role']!=='user'||$previous!=='user')wp_send_json_error(array('message'=>'最后一条消息需要来自你。'),400);
+        $last = end($input);
+        $linked = is_string($_POST['linked_draft'] ?? null) ? wp_unslash($_POST['linked_draft']) : null;
+        if ($async && $linked && !array_key_exists('article_skill', $_POST) && empty($last['files']) &&
+            Crolord_Article::is_draft_publish_request($last['content'])) {
+            $publication = Crolord_Article::draft_publication($linked, $page_id, $settings['password_hash'], $_COOKIE[self::COOKIE]);
+            if (is_wp_error($publication)) $this->publication_error($publication);
+            $published = $publication['status'] === 'publish';
+            $text = !empty($publication['stock_update'])
+                ? ($published ? '原手记已更新。' : '请确认将这次交易记录发布到原手记。')
+                : ($published ? '这篇文章已发布。' : '请确认发布这篇 WordPress 草稿。');
+            wp_send_json_success(array('status' => 'done', 'result' => array(
+                'text' => $text,
+                'completed' => true, 'provider' => 'agent', 'draft_preview' => $linked, 'publication' => $publication,
+            )));
+        }
+        if(!$this->shared_ready())wp_send_json_error(array('message'=>'共享对话服务尚未接通，请联系站主。','code'=>'shared_provider_missing'),503);
+        $remembered = array_key_exists('article_skill', $_POST) ? null : Crolord_Personal_Agent::remember(end($input)['content']);
+        if (is_wp_error($remembered)) wp_send_json_error(array('message'=>$remembered->get_error_message(),'code'=>$remembered->get_error_code()),400);
+        if ($remembered !== null) {
+            $reply = array('text'=>$remembered,'completed'=>true,'provider'=>'agent');
+            wp_send_json_success($async ? array('status'=>'done','result'=>$reply) : $reply);
+        }
         $tools=isset($_POST['tools'])&&is_string($_POST['tools'])?json_decode(wp_unslash($_POST['tools']),true):array();
         if(!is_array($tools)||count($tools)>32)wp_send_json_error(array('message'=>'工具选择无效。'),400);
         foreach($tools as $tool){
@@ -391,13 +558,37 @@ final class Fieldnotes_ChatGPT {
         $selected_effort=is_string($_POST['effort']??null)?sanitize_key(wp_unslash($_POST['effort'])):$settings['effort'];
         $conversation=is_string($_POST['conversation_id']??null)?wp_unslash($_POST['conversation_id']):null;
         if($conversation!==null&&!preg_match('/^[a-f0-9]{32}$/D',$conversation))wp_send_json_error(array('message'=>'对话标识无效。'),400);
+        $agent = Crolord_Personal_Agent::request($page_id, $_POST);
+        if (is_wp_error($agent)) wp_send_json_error(array('message'=>$agent->get_error_message(),'code'=>$agent->get_error_code()),400);
+        $article_skill = $agent['article_skill'] ?? '';
+        $packet = Crolord_Market_Red_Packet::input($_POST);
+        if (is_wp_error($packet)) wp_send_json_error(array('message' => $packet->get_error_message(), 'code' => $packet->get_error_code()), 422);
+        if ($packet && $article_skill !== 'market-analyst') {
+            wp_send_json_error(array('message' => '请从股票手记的卖出表单设置红包口令。', 'code' => 'agent_trade_input'), 422);
+        }
+        if ($article_skill !== '') $input = array(end($input));
+        $market_draft = null;
+        if ($agent && $article_skill === '') {
+            $market_draft = Crolord_Article::market_draft_reference(end($input)['content'], $linked, $page_id, $settings['password_hash']);
+            if (is_wp_error($market_draft)) wp_send_json_error(array('message'=>$market_draft->get_error_message(),'code'=>$market_draft->get_error_code()),400);
+        }
+        if ($agent) $agent['article_references'] = Crolord_Article::references();
+        $servers = Crolord_Echoes_Account::servers();
+        if ($article_skill !== '' || (!$tools && ($agent['role']??'')==='owner' && ($_POST['agent_auto_tools']??'')==='1')) {
+            $tools = Crolord_Personal_Agent::auto_tools($agent,$servers);
+            $agent['automatic_tools'] = true;
+        }
+        if ($error = Crolord_Personal_Agent::runtime_error()) wp_send_json_error(array('message'=>$error->get_error_message(),'code'=>$error->get_error_code()),409);
         
         $web_mode=!empty($settings['web_search_enabled'])?'live':'disabled';
         $bailian=class_exists('Crolord_Echoes_Bailian')?Crolord_Echoes_Bailian::configuration($settings):array('enabled'=>false);
         $runtime=!empty($bailian['enabled'])?Crolord_Echoes_Bailian::runtime_health():Crolord_Echoes_Account::state();
         if(is_wp_error($runtime))wp_send_json_error(array('code'=>$runtime->get_error_code(),'message'=>$runtime->get_error_message()),$runtime->get_error_code()==='runtime_outdated'?409:502);
         if(version_compare((string)($runtime['version']??'0'),'1.18.1','<'))wp_send_json_error(array('code'=>'runtime_outdated','message'=>'Echoes 运行组件版本过旧，请更新服务器组件或部署镜像。'),409);
-        $key='crolord_echoes_turn_'.hash('sha256',$owner.'|'.$id);$fingerprint=hash('sha256',wp_json_encode(array($input,$tools,$selected_model,$selected_effort,$conversation,$web_mode)));$existing=get_transient($key);
+        $key='crolord_echoes_turn_'.hash('sha256',$owner.'|'.$id);
+        $request_parts = array($input,$tools,$selected_model,$selected_effort,$conversation,$web_mode,$agent,$market_draft['post']->ID ?? null);
+        if ($packet) $request_parts[] = $packet;
+        $fingerprint=hash('sha256',wp_json_encode($request_parts));$existing=get_transient($key);
         if(is_array($existing)){
             if(!hash_equals($existing['fingerprint'],$fingerprint))wp_send_json_error(array('message'=>'重复请求的内容不一致。'),409);
             if(($existing['status']??'')==='done')wp_send_json_success($existing['result']);
@@ -416,19 +607,42 @@ final class Fieldnotes_ChatGPT {
                 else {
                 set_transient($rate,$count+1,10*MINUTE_IN_SECONDS);
                 set_transient($key,array('status'=>'pending','fingerprint'=>$fingerprint),90*MINUTE_IN_SECONDS);
+                if ($agent) {
+                    $agent['writing_context'] = Crolord_Article::writing_context($input, Crolord_Personal_Agent::config()['owner'], $article_skill, $market_draft);
+                    if (isset($agent['writing_context']['market']['stock_update'])) {
+                        $update = &$agent['writing_context']['market']['stock_update'];
+                        if ($packet) $update['red_packet_requested'] = true;
+                        $update['signature'] = Crolord_Article::stock_update_signature($update, $page_id, $id);
+                        unset($update);
+                    }
+                    if ($article_skill === '' && empty($agent['writing_context']['market']) && !preg_match('/拿捏|持仓复盘|写一篇|买入|离场/u', end($input)['content'])) {
+                        $agent['market_quote'] = Crolord_Article::quote(end($input)['content']);
+                    }
+                }
+                $market = $agent['writing_context']['market'] ?? array();
+                $trade_error = !empty($market['trade_error']) ? new WP_Error('agent_trade_input', $market['trade_error']) :
+                    ($packet ? Crolord_Market_Red_Packet::stage($packet, $market, $page_id, $id) : null);
+                if ($trade_error) {
+                    delete_transient($key);
+                    $result = $trade_error;
+                } else {
+                $context=array('visitor'=>$owner,'request_id'=>$id,'tools'=>$tools,'mcp_servers'=>$servers,'model'=>$selected_model,'effort'=>$selected_effort,'conversation_id'=>$conversation,'web_search'=>$web_mode,'instructions'=>$settings['instructions'],'timeout'=>$settings['request_timeout'],'outputs_enabled'=>true,'artifact_limit'=>min(256,max(1,(int)$settings['artifact_mb']))*1048576,'artifact_days'=>min(30,max(1,(int)$settings['artifact_days'])),'bailian'=>$bailian,'agent'=>$agent);
                 if($async){
-                    $result=Crolord_Echoes_Account::request('start',array('visitor'=>$owner,'request_id'=>$id,'messages'=>$input,'tools'=>$tools,'mcp_servers'=>Crolord_Echoes_Account::servers(),'model'=>$selected_model,'effort'=>$selected_effort,'conversation_id'=>$conversation,'web_search'=>$web_mode,'instructions'=>$settings['instructions'],'timeout'=>$settings['request_timeout'],'outputs_enabled'=>true,'artifact_limit'=>min(256,max(1,(int)$settings['artifact_mb']))*1048576,'artifact_days'=>min(30,max(1,(int)$settings['artifact_days'])),'bailian'=>$bailian),15);
+                    $result=Crolord_Echoes_Account::request('start',$context+array('messages'=>$input),15);
+                    if (!is_wp_error($result)) $result = $this->with_article_preview($result, $page_id, $id);
                     set_transient($key,array('status'=>is_wp_error($result)?'uncertain':'done','fingerprint'=>$fingerprint,'result'=>is_wp_error($result)?null:$result),90*MINUTE_IN_SECONDS);
                 }else{
-                $result=apply_filters('crolord_echoes_shared_reply',new WP_Error('shared_provider_missing','共享对话服务尚未接通。'),$input,array('visitor'=>$owner,'request_id'=>$id,'model'=>$selected_model,'effort'=>$selected_effort,'conversation_id'=>$conversation,'tools'=>$tools,'mcp_servers'=>Crolord_Echoes_Account::servers(),'web_search'=>$web_mode,'instructions'=>$settings['instructions'],'timeout'=>$settings['request_timeout'],'outputs_enabled'=>true,'artifact_limit'=>min(256,max(1,(int)$settings['artifact_mb']))*1048576,'artifact_days'=>min(30,max(1,(int)$settings['artifact_days'])),'bailian'=>$bailian));
+                $result=$agent ? Crolord_Echoes_Account::request('chat',$context+array('messages'=>$input),min(135,max(25,$context['timeout']+10))) : apply_filters('crolord_echoes_shared_reply',new WP_Error('shared_provider_missing','共享对话服务尚未接通。'),$input,$context);
                 if(!is_wp_error($result) && (!is_array($result) || !is_string($result['text']??null) || trim($result['text'])==='' || strlen($result['text'])>262144 || ($result['completed']??false)!==true))$result=new WP_Error('shared_incomplete','共享服务未返回完整回复，本次没有保存为成功。');
-                if(!is_wp_error($result))$result=array_intersect_key($result,array_flip(array('text','completed','model','effort','provider','fallback','context','web_search','model_verified','activity','sources','references','elapsed','artifacts','artifact_notices')));
+                if(!is_wp_error($result))$result=array_intersect_key($result,array_flip(array('text','completed','model','effort','provider','fallback','context','web_search','model_verified','activity','sources','references','elapsed','artifacts','artifact_notices','agent','_stock_update')));
+                if (!is_wp_error($result)) $result = $this->with_article_preview($result, $page_id, $id);
                 set_transient($key,array('status'=>is_wp_error($result)?'uncertain':'done','fingerprint'=>$fingerprint,'result'=>is_wp_error($result)?null:$result),90*MINUTE_IN_SECONDS);
+                }
                 }
                 }
             }
         }finally{delete_option($lock);}
-        if(is_wp_error($result))wp_send_json_error(array('message'=>$result->get_error_message(),'code'=>$result->get_error_code()),$result->get_error_code()==='rate_limited'?429:502);
+        if(is_wp_error($result))wp_send_json_error(array('message'=>$result->get_error_message(),'code'=>$result->get_error_code()),array('rate_limited'=>429,'agent_trade_input'=>422)[$result->get_error_code()]??502);
         wp_send_json_success($result);
     }
     public function admin_menu() { add_options_page('Echoes','Echoes','manage_options','fieldnotes-chatgpt',array($this,'render_settings_page')); }
@@ -501,8 +715,8 @@ final class Fieldnotes_ChatGPT {
             wp_send_json_error(array('message' => __('页面已过期，请刷新后重试。', 'crolord-chatgpt')), 403);
         }
     }
-    private function has_access($page_id) {
-        $settings = $this->settings();
+    private function has_access($page_id, $settings = null) {
+        $settings = $settings ?? $this->settings();
         if (empty($settings['password_hash']) || empty($_COOKIE[self::COOKIE]) || !is_string($_COOKIE[self::COOKIE])) { return false; }
         $token = sanitize_text_field(wp_unslash($_COOKIE[self::COOKIE]));
 

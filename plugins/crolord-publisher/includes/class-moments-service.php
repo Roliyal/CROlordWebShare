@@ -195,13 +195,13 @@ final class Crolord_Publisher_Moments_Service {
         update_option('crolord_moments_login_generation', bin2hex(random_bytes(16)), false);
         return self::public_config();
     }
-    private static function public_url($url) {
+    public static function public_url($url) {
         $p = is_string($url) ? wp_parse_url($url) : false;
         if (!$p || ($p['scheme'] ?? '') !== 'https' || empty($p['host']) || isset($p['user']) || isset($p['pass']) || preg_match('/[\x00-\x20\x7f]/', $url)) throw new RuntimeException('发布媒体与文章必须提供可公开读取的 HTTPS 地址。');
         if (filter_var($p['host'], FILTER_VALIDATE_IP) && !filter_var($p['host'], FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) throw new RuntimeException('发布资源不能指向内网地址。');
         return $url;
     }
-    private static function limit($text, $length) {
+    public static function limit($text, $length) {
         if (function_exists('mb_substr')) return mb_substr($text, 0, $length, 'UTF-8');
         return preg_match('/^.{0,' . (int) $length . '}/us', $text, $m) ? $m[0] : '';
     }
@@ -250,10 +250,11 @@ final class Crolord_Publisher_Moments_Service {
             $post = get_post(absint($input['post_id'] ?? 0));
             if (!$post || $post->post_type !== 'post' || $post->post_status !== 'publish' || $post->post_password || !user_can($actor, 'edit_post', $post->ID)) throw new RuntimeException('请选择有权限使用的公开文章。');
             $p['post_id'] = (int) $post->ID; $p['link_url'] = self::public_url(get_permalink($post));
-            $p['title'] = self::limit(wp_strip_all_tags(get_the_title($post)), 120);
+            $p['title'] = self::limit(sanitize_text_field($input['title'] ?? get_the_title($post)), 120);
             $p['description'] = self::limit(trim(wp_strip_all_tags(strip_shortcodes($post->post_excerpt ?: $post->post_content))), 200);
-            $logo = function_exists('crolord_social_image') ? crolord_social_image() : get_site_icon_url(300);
-            $p['thumb_url'] = self::public_url($logo);
+            $cover = isset($input['title']) ? get_the_post_thumbnail_url($post, 'medium') : false;
+            $cover = $cover ?: (function_exists('crolord_social_image') ? crolord_social_image() : get_site_icon_url(300));
+            $p['thumb_url'] = self::public_url($cover);
             $p['thumb_md5'] = self::local_thumb_md5($p['thumb_url']);
         }
         return $p;
@@ -265,9 +266,19 @@ final class Crolord_Publisher_Moments_Service {
         if (!preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iD', $uuid)) throw new RuntimeException('发布请求编号无效，请刷新后重试。');
         $p = self::snapshot($input, $actor);
         if (self::native($c)) self::adapter($c)->assert_supported($p['type']);
-        $job = Crolord_Publisher_Moments_Store::enqueue($p, $actor, self::binding($c), $uuid);
-        if (!wp_next_scheduled(self::EVENT)) wp_schedule_single_event(time() + 1, self::EVENT);
+        $job = self::enqueue_snapshot($p, $actor, self::binding($c), $uuid);
         return self::public_job($job);
+    }
+
+    public static function enqueue_snapshot($p, $actor, $binding, $uuid) {
+        $c = self::configured();
+        self::guard_job(array('actor' => $actor, 'binding' => $binding, 'payload' => $p), $c);
+        $job = Crolord_Publisher_Moments_Store::enqueue($p, $actor, $binding, $uuid);
+        $args = array((int) $job['id']);
+        if ($job['state'] === 'queued' && !wp_next_scheduled(self::EVENT, $args)) {
+            wp_schedule_single_event(time() + 1, self::EVENT, $args);
+        }
+        return $job;
     }
     private static function public_job($j) {
         return array_merge(array('id' => (int) $j['id'], 'state' => $j['state'], 'format' => $j['payload']['type'] ?? '',
@@ -294,6 +305,9 @@ final class Crolord_Publisher_Moments_Service {
     private static function guard_job($j, $c) {
         if (empty($c['enabled']) || !hash_equals(self::binding($c), $j['binding'])) throw new RuntimeException('微信绑定或节点配置已经改变，本任务不会转发给其他账号。');
         if (!user_can($j['actor'], 'crolord_publish_social')) throw new RuntimeException('原发布者已无朋友圈发布权限。');
+        if (!empty($j['payload']['publisher_post']) && !Crolord_Publisher_Moments_Sync::enabled_since($c)) {
+            throw new RuntimeException('WordPress 朋友圈自动同步已暂停或绑定已改变。');
+        }
         foreach ($j['payload']['media'] ?? array() as $media) {
             $now = self::media($media['id'], $j['actor'], !empty($media['video']));
             if (!hash_equals($media['sha256'], $now['sha256']) || $media['url'] !== $now['url']) throw new RuntimeException('所选媒体已改变，任务已停止。');
@@ -308,9 +322,17 @@ final class Crolord_Publisher_Moments_Service {
         if (!Crolord_Publisher_Moments_Store::claim($id)) return;
         try {
             $j = Crolord_Publisher_Moments_Store::get($id); $c = self::configured(); self::guard_job($j, $c); $a = self::adapter($c);
-            $online = $a->status();
-            if (($online['state'] ?? '') !== 'online' || (string) ($online['account']['id'] ?? '') !== (string) $c['account']['id']) throw new RuntimeException('微信未在线，或节点当前账号与绑定账号不一致。');
             $p = $j['payload']; $native = self::native($c);
+            try { $online = $a->status(); }
+            catch (Throwable $error) {
+                if (empty($p['publisher_post'])) { throw $error; }
+                $online = array();
+            }
+            if (($online['state'] ?? '') !== 'online' || (string) ($online['account']['id'] ?? '') !== (string) $c['account']['id']) {
+                if (empty($p['publisher_post'])) { throw new RuntimeException('微信未在线，或节点当前账号与绑定账号不一致。'); }
+                Crolord_Publisher_Moments_Store::transition($id, array('preparing'), 'waiting_connection', array('message' => '等待已绑定微信账号上线，尚未提交发布。'));
+                return;
+            }
             if ($native) { $a->assert_supported($p['type'], $online); $p['client_request_id'] = $j['request_key']; }
             if ($p['type'] === 'images') {
                 $p['images'] = array(); foreach ($p['media'] as $index=>$m) $p['images'][] = $native ? $a->upload_image($m,hash('sha256',$j['request_key'] . '|image|' . $index)) : $a->upload_image($m['url']);
@@ -360,7 +382,7 @@ final class Crolord_Publisher_Moments_Service {
             } elseif ($adapter->verify($j['receipt'], $j['payload']) === true) Crolord_Publisher_Moments_Store::transition($j['id'], array('accepted', 'unknown'), 'succeeded', array('message' => '已回读本人朋友圈，编号、文字和媒体内容核对通过。'));
         } catch (Throwable $e) { /* Keep accepted/unknown; verification never publishes again. */ }
     }
-    public static function tick() {
+    public static function tick($target = 0) {
         $lease = bin2hex(random_bytes(16)); $lock = 'crolord_moments_worker_lease'; $now = time();
         $previous = get_option($lock);
         if (is_array($previous) && (int) ($previous['until'] ?? 0) < $now) {
@@ -373,9 +395,17 @@ final class Crolord_Publisher_Moments_Service {
         try {
             $c = self::config(); if (empty($c['enabled'])) return;
             Crolord_Publisher_Moments_Store::recover();
+            if ($target) {
+                $job = Crolord_Publisher_Moments_Store::get((int) $target);
+                if (!$job) { return; }
+                if ($job['state'] === 'accepted') { self::verify_job($job); }
+                elseif ($job['state'] === 'queued' || ($job['state'] === 'waiting_connection' && $job['updated_at'] <= time() - 300)) { self::execute($job['id']); }
+                return;
+            }
             foreach (Crolord_Publisher_Moments_Store::accepted() as $id) self::verify_job(Crolord_Publisher_Moments_Store::get($id));
             // One submission per tick keeps the protocol node and PHP request lightweight.
-            $ids = Crolord_Publisher_Moments_Store::pending(); if ($ids) self::execute($ids[0]);
+            $ids = Crolord_Publisher_Moments_Store::pending();
+            if ($ids) { self::execute($ids[0]); }
         } finally {
             global $wpdb;
             $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name=%s AND option_value=%s", $lock, maybe_serialize(array('token' => $lease, 'until' => $now + 900))));

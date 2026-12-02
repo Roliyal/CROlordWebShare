@@ -1,15 +1,15 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 final class Crolord_Publisher_Platforms {
-    public static function names() { return array('wechat' => '微信朋友圈', 'weibo' => '微博', 'x' => 'X', 'xiaohongshu' => '小红书', 'douyin' => '抖音'); }
-    public static function selectable() { return array('weibo' => '微博', 'x' => 'X', 'xiaohongshu' => '小红书', 'douyin' => '抖音'); }
+    public static function names() { return self::selectable() + array('wechat' => '微信朋友圈'); }
+    public static function selectable() { return array('weibo' => '微博', 'x' => 'X', 'xiaohongshu' => '小红书', 'douyin' => '抖音', 'moments' => '微信朋友圈'); }
     public static function config($platform) {
         $all = get_option('crolord_publisher_accounts', array());
         return isset($all[$platform]) ? $all[$platform] : array();
     }
     public static function manual($platform, $payload) {
         
-        if (in_array($platform, array('xiaohongshu','douyin'), true)) { return false; }
+        if (in_array($platform, array('xiaohongshu','douyin','moments'), true)) { return false; }
         if ($platform==='weibo'&&Crolord_Publisher_Weibo_Native::route($payload)) { return false; }
         if ($platform==='weibo'&&(Crolord_Publisher_Weibo::web($payload)||Crolord_Publisher_Weibo_API::route($payload)||Crolord_Publisher_Weibo_Browser::route($payload))) { return false; }
         return 'x' !== $platform || ($payload['x_route'] ?? '') === 'native';
@@ -66,10 +66,10 @@ final class Crolord_Publisher_Platforms {
     }
     public static function validate($platform, $payload) {
         if (!isset(self::selectable()[$platform])) { return new WP_Error('platform_unavailable', '同步平台已停用或不存在。'); }
+        if ($platform === 'moments') { return Crolord_Publisher_Moments_Sync::validate($payload); }
         
         if ($platform === 'douyin') { return Crolord_Publisher_Douyin::validate($payload); }
         if ($platform === 'xiaohongshu') { return Crolord_Publisher_XHS::validate($payload); }
-        if ($platform === 'wechat') { return Crolord_Publisher_Wechat_History::unavailable(); }
         if ($platform === 'weibo'&&Crolord_Publisher_Weibo_Native::route($payload)) { return Crolord_Publisher_Weibo_Native::validate($payload); }
         if ($platform === 'weibo'&&Crolord_Publisher_Weibo_Browser::route($payload)) { return new WP_Error('weibo_browser_retired','浏览器扩展通道已停用，请显式迁移未发出的任务到插件内通道。'); }
         if ($platform === 'weibo'&&(Crolord_Publisher_Weibo_API::route($payload)||Crolord_Publisher_Weibo::web($payload))) { return new WP_Error('weibo_retired','旧微博 PHP 扫码与付费官方 API 通道已停用，请显式迁移确定未发出的任务到插件内通道。'); }
@@ -92,12 +92,5 @@ final class Crolord_Publisher_Platforms {
         if (hash_file('sha256', $real) !== $image['sha256']) { throw new RuntimeException('媒体文件在排队后发生变化；为避免错发已停止。'); }
         return $real;
     }
-    /** Compatibility entry points: the retired direct APIs never make a network request. */
     public static function retired() { return new WP_Error('retired', '此旧接入已停用，请使用当前的微博连接或 X／Buffer 设置。原记录与发布 ID 保留。'); }
-    public static function request($url, $args, $publishing = false) { return self::retired(); }
-    public static function token($platform, $payload) { return self::retired(); }
-    public static function identity($platform, $token, $uid) { return self::retired(); }
-    public static function x_upload($image, $token) { return self::retired(); }
-    public static function x_publish($payload, $media, $previous, $part, $token) { return self::retired(); }
-    public static function weibo_publish($payload, $token) { return self::retired(); }
 }

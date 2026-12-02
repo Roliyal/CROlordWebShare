@@ -9,10 +9,11 @@ final class Crolord_SEO_Discovery {
 
     public static function boot() {
         add_action('template_redirect', array(__CLASS__, 'route'), -100);
-        add_filter('robots_txt', array(__CLASS__, 'robots_txt'), 99, 2);
+        add_filter('robots_txt', array(__CLASS__, 'robots_txt'), PHP_INT_MAX, 2);
         add_filter('wp_sitemaps_enabled', array(__CLASS__, 'core_sitemap'), 99);
         add_action('wp_after_insert_post', array(__CLASS__, 'post_saved'), 100, 4);
         add_action(self::EVENT, array(__CLASS__, 'run'));
+        add_action('admin_init', array(__CLASS__, 'apply_version'));
     }
 
     public static function deactivate() {
@@ -23,76 +24,74 @@ final class Crolord_SEO_Discovery {
 
     public static function core_sitemap($enabled) { return Crolord_SEO_Core::conflict() ? $enabled : false; }
     public static function sitemap_url() { return home_url('/crolord-seo-sitemap.xml'); }
+    public static function sitemap_page_url() { return home_url('/crolord-seo-posts-1.xml'); }
+
+    public static function apply_version() {
+        if (!current_user_can('manage_options') || get_option('crolord_seo_applied_version') === CROLORD_SEO_VERSION) return;
+        self::purge();
+        update_option('crolord_seo_markup_modified', time(), false);
+        update_option('crolord_seo_applied_version', CROLORD_SEO_VERSION, false);
+    }
 
     public static function robots_txt($output, $public) {
-        if (Crolord_SEO_Core::conflict() || !$public) return $output;
-        $lines = preg_split('/\r?\n/', $output);
-        $legacy = array(home_url('/wp-sitemap.xml'), self::sitemap_url());
-        $lines = array_filter($lines, function ($line) use ($legacy) {
-            return !preg_match('/^Sitemap:\s*(\S+)/i', trim($line), $m) || !in_array($m[1], $legacy, true);
-        });
-        return rtrim(implode("\n", $lines)) . "\n\nSitemap: " . self::sitemap_url() . "\n";
+        $home = wp_parse_url(home_url('/'));
+        $base = $home['path'] ?? '/';
+        if (!$public) return "User-agent: *\nDisallow: " . $base . "\n";
+        $settings = Crolord_SEO_Core::settings();
+        $urls = array_merge(self::public_urls(), array(home_url('/robots.txt'), self::sitemap_url(), self::sitemap_page_url()), Crolord_SEO_Core::brand_crawl_urls());
+        if (isset(self::engines($settings)['indexnow'])) $urls[] = home_url('/' . $settings['indexnow_key'] . '.txt');
+        $lines = array('User-agent: *');
+        foreach (array_unique($urls) as $url) {
+            $asset = wp_parse_url($url);
+            if (!$asset || ($asset['scheme'] ?? '') !== ($home['scheme'] ?? '') ||
+                strcasecmp($asset['host'] ?? '', $home['host'] ?? '') || ($asset['port'] ?? null) !== ($home['port'] ?? null)) continue;
+            $path = ($asset['path'] ?? '/') . (isset($asset['query']) ? '?' . $asset['query'] : '');
+            if (!preg_match('/[\x00-\x20*$#]/', $path)) $lines[] = 'Allow: ' . $path . '$';
+        }
+        $lines[] = 'Disallow: ' . $base;
+        $lines[] = '';
+        $lines[] = 'Sitemap: ' . self::sitemap_url();
+        return implode("\n", $lines) . "\n";
     }
 
     public static function xml($value) { return htmlspecialchars((string) $value, ENT_QUOTES | ENT_XML1, 'UTF-8'); }
 
-    public static function post_types() {
-        $types = array();
-        foreach (get_post_types(array('public'=>true), 'objects') as $type) {
-            if (!in_array($type->name, array('attachment','journal_fave'), true) && is_post_type_viewable($type)) $types[] = $type->name;
-        }
-        return $types;
-    }
-
-    /** Cursor is an offset over the same ID-sorted query on index and child pages. */
-    public static function posts($page = 1) {
-        return get_posts(array('post_type'=>self::post_types(), 'post_status'=>'publish', 'has_password'=>false,
-            'posts_per_page'=>300, 'offset'=>(max(1, $page)-1)*300, 'orderby'=>'ID','order'=>'ASC','suppress_filters'=>false,
-            'meta_query'=>array('relation'=>'OR', array('key'=>'_crolord_seo_noindex','compare'=>'NOT EXISTS'), array('key'=>'_crolord_seo_noindex','value'=>'1','compare'=>'!=')),
-        ));
-    }
-
-    public static function total() {
-        $query = new WP_Query(array('post_type'=>self::post_types(), 'post_status'=>'publish', 'has_password'=>false, 'posts_per_page'=>1, 'fields'=>'ids', 'no_found_rows'=>false,
-            'meta_query'=>array('relation'=>'OR', array('key'=>'_crolord_seo_noindex','compare'=>'NOT EXISTS'), array('key'=>'_crolord_seo_noindex','value'=>'1','compare'=>'!='))));
-        return (int) $query->found_posts;
-    }
-
     public static function public_urls() {
         $urls = array();
-        if (Crolord_SEO_Core::public_url(home_url('/'))) $urls[] = home_url('/');
-        for ($page=1,$pages=max(1,(int)ceil(self::total()/300));$page<=$pages;$page++) foreach (self::posts($page) as $post) {
-            if (!Crolord_SEO_Core::public_post($post)) continue;
-            $url = Crolord_SEO_Core::public_url(get_permalink($post));
+        foreach (Crolord_SEO_Core::canonical_urls() as $candidate) {
+            $url = Crolord_SEO_Core::public_url($candidate);
             if ($url) $urls[] = $url;
         }
-        return array_values(array_unique($urls));
+        return $urls;
     }
 
     public static function sitemap_index() {
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
-        for ($page=1, $pages=max(1, (int) ceil(self::total()/300)); $page<=$pages; $page++) {
-            $xml .= '<sitemap><loc>' . self::xml(home_url('/crolord-seo-posts-' . $page . '.xml')) . '</loc></sitemap>';
-        }
-        return $xml . '</sitemapindex>';
+        return $xml . '<sitemap><loc>' . self::xml(self::sitemap_page_url()) . '</loc></sitemap></sitemapindex>';
     }
 
-    public static function entry($url, $modified) {
-        return '<url><loc>' . self::xml($url) . '</loc>' . ($modified ? '<lastmod>' . self::xml(gmdate('c', (int) $modified)) . '</lastmod>' : '') . '</url>';
+    public static function entry($url, $modified, $image = '') {
+        $entry = '<url><loc>' . self::xml($url) . '</loc>';
+        if ($modified) $entry .= '<lastmod>' . self::xml(gmdate('c', (int) $modified)) . '</lastmod>';
+        if ($image) $entry .= '<image:image><image:loc>' . self::xml($image) . '</image:loc></image:image>';
+        return $entry . '</url>';
     }
 
-    public static function sitemap_page($number) {
+    public static function sitemap_page() {
         $s = Crolord_SEO_Core::settings();
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
-        if ($number === 1 && Crolord_SEO_Core::public_url(home_url('/'))) $xml .= self::entry(home_url('/'), (int) get_option('crolord_seo_home_modified', $s['modified']));
-        foreach (self::posts($number) as $post) {
-            if (!Crolord_SEO_Core::public_post($post)) continue;
-            $url = Crolord_SEO_Core::public_url(get_permalink($post));
-            if (!$url || untrailingslashit($url) === untrailingslashit(home_url('/'))) continue;
-            // Public aliases (for example a map object pointing to Wayfarer) are not another page.
-            if ((int)url_to_postid($url)!==(int)$post->ID) continue;
-            $modified = max((int) get_post_modified_time('U', true, $post), (int) get_post_meta($post->ID, '_crolord_seo_modified', true));
-            $xml .= self::entry($url, $modified);
+        $logo = Crolord_SEO_Core::logo_image($s)['url'] ?? '';
+        $markup_modified = (int) get_option('crolord_seo_markup_modified');
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" .
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">';
+        foreach (self::public_urls() as $url) {
+            if ($url === home_url('/')) {
+                $modified = max($markup_modified, (int) get_option('crolord_seo_home_modified', $s['modified']));
+                $xml .= self::entry($url, $modified, $logo);
+            } else {
+                $id = Crolord_SEO_Core::post_id($url);
+                $modified = max($markup_modified, (int) get_post_modified_time('U', true, $id), (int) get_post_meta($id, '_crolord_seo_modified', true));
+                $xml .= self::entry($url, $modified);
+            }
         }
         return $xml . '</urlset>';
     }
@@ -112,11 +111,11 @@ final class Crolord_SEO_Discovery {
         header('X-Robots-Tag: noindex, follow', true);
         if (!get_option('blog_public') || ($key && !$s['indexnow_enabled'])) { status_header(404); exit; }
         if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', array('GET','HEAD'), true)) { status_header(405); header('Allow: GET, HEAD'); exit; }
-        if ($child && (int) $match[1] > max(1, (int) ceil(self::total()/300))) { status_header(404); exit; }
+        if ($child && (int) $match[1] !== 1) { status_header(404); exit; }
         status_header(200);
         header('Content-Type: ' . ($key ? 'text/plain' : 'application/xml') . '; charset=UTF-8');
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
-        echo $key ? $s['indexnow_key'] : ($index ? self::sitemap_index() : self::sitemap_page((int) $match[1]));
+        echo $key ? $s['indexnow_key'] : ($index ? self::sitemap_index() : self::sitemap_page());
         exit;
     }
 
@@ -138,15 +137,18 @@ final class Crolord_SEO_Discovery {
         update_option('crolord_seo_home_modified', time(), false);
         Crolord_SEO_Editorial::schedule();
         // Removed/private URLs are never sent to engines; their old notifications are discarded by the worker.
-        if (Crolord_SEO_Core::public_post($post)) self::enqueue(array($url, home_url('/')));
+        if (Crolord_SEO_Core::public_url($url)) self::enqueue(array($url, home_url('/')));
     }
 
     public static function settings_saved($old, $new) {
         $before = array(); $targets = array(home_url('/'));
         foreach (array_merge(Crolord_SEO_Core::sections($old),Crolord_SEO_Core::sections($new)) as $row) $targets[]=$row['url'];
         foreach (array_unique($targets) as $url) $before[$url]=Crolord_SEO_Verification::fingerprint($url,$old);
-        self::purge();
-        Crolord_SEO_Editorial::refresh($new);
+        $fixed_copy = Crolord_SEO_Core::uses_fixed_search_copy();
+        if (!$fixed_copy) {
+            self::purge();
+            Crolord_SEO_Editorial::refresh($new);
+        }
         update_option('crolord_seo_home_modified', time(), false);
         $urls = array(home_url('/'));
         foreach (Crolord_SEO_Core::sections($new) as $row) {
@@ -155,9 +157,8 @@ final class Crolord_SEO_Discovery {
             $id = url_to_postid($url);
             if ($id) update_post_meta($id, '_crolord_seo_modified', time());
         }
-        // Anonymous source reads can fill page caches with the previous metadata.
-        // Evict those entries after the new source snapshots are saved.
-        self::purge($urls);
+        // Editorial source reads can refill section caches. Fixed copy needs one purge after saving.
+        self::purge($fixed_copy ? null : $urls);
         $changed = array(); foreach (array_unique($urls) as $url) if (($before[$url] ?? '') !== Crolord_SEO_Verification::fingerprint($url,$new)) $changed[]=$url;
         if ($changed) self::enqueue($changed);
         // A settings save still notifies Google of the current map, without pushing every unchanged URL to Baidu.
@@ -402,7 +403,7 @@ final class Crolord_SEO_Discovery {
             $groups = array(); $pending = false;
             foreach ($rows as $row) {
                 $v = maybe_unserialize($row->option_value);
-                if (!is_array($v) || empty($v['url']) || !isset(self::engines($s)[$v['engine'] ?? '']) || !Crolord_SEO_Core::public_url($v['url'])) { self::replace_row($row->option_name, $row->option_value); continue; }
+                if (!is_array($v) || empty($v['url']) || !isset(self::engines($s)[$v['engine'] ?? '']) || $v['url'] !== Crolord_SEO_Core::public_url($v['url'])) { self::replace_row($row->option_name, $row->option_value); continue; }
                 $pending = true;
                 $due = $v['engine']==='baidu'?max((int)($v['due'] ?? 0),Crolord_SEO_Verification::due($s)):(int)($v['due'] ?? 0);
                 $limit = $v['engine']==='baidu'?Crolord_SEO_Verification::limit($s):100;
@@ -414,7 +415,7 @@ final class Crolord_SEO_Discovery {
             foreach ($groups as $engine=>$entries) {
                 $urls = array_column(array_column($entries, 'value'), 'url');
                 $started = time();
-                $proof = array('credential_key'=>self::proof_key($s,$engine), 'credential_check'=>'unconfirmed', 'stage'=>'submission','submission_attempted'=>false,'urls'=>$urls,'request_id'=>wp_generate_uuid4());
+                $proof = array('scope'=>Crolord_SEO_Core::INDEX_SCOPE, 'credential_key'=>self::proof_key($s,$engine), 'credential_check'=>'unconfirmed', 'stage'=>'submission','submission_attempted'=>false,'urls'=>$urls,'request_id'=>wp_generate_uuid4());
                 $options = array('timeout'=>15, 'httpversion'=>'1.1', 'redirection'=>0, 'sslverify'=>true, 'limit_response_size'=>16384, 'reject_unsafe_urls'=>true, 'headers'=>array('User-Agent'=>'Crolord-SEO/' . CROLORD_SEO_VERSION . '; ' . home_url('/')));
                 if ($engine === 'indexnow') {
                     $endpoint = 'https://api.indexnow.org/indexnow';
@@ -467,7 +468,7 @@ final class Crolord_SEO_Discovery {
                         continue;
                     }
                     $proof['resource'] = $access['property']; $proof['resource_permission'] = $access['permission']; $proof['resource_auto_matched'] = $access['auto_matched'];
-                    $proof['sitemap_count'] = 1; $proof['coverage_count'] = count(self::public_urls()); $proof['child_sitemaps'] = max(1,(int)ceil(self::total()/300));
+                    $proof['sitemap_count'] = 1; $proof['coverage_count'] = count(self::public_urls()); $proof['child_sitemaps'] = 1;
                     $endpoint = 'https://www.googleapis.com/webmasters/v3/sites/' . rawurlencode($access['property']) . '/sitemaps/' . rawurlencode(self::sitemap_url());
                     $options['method'] = 'PUT';
                     $options['headers']['Authorization'] = 'Bearer ' . $auth['token'];
@@ -518,7 +519,7 @@ final class Crolord_SEO_Discovery {
                 }
             }
             update_option(self::STATUS, $status, false);
-            if ($pending) self::schedule(time()+60);
+            if ($pending || count($rows) === 500) self::schedule(time()+60);
         } finally { self::replace_row(self::LOCK, maybe_serialize($lock)); }
         return true;
     }

@@ -1,0 +1,60 @@
+/* Native font stacks for installations without licensed webfonts. */
+:root {
+  --crolord-font-text: "SF Pro Display", "PingFang SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --crolord-font-display: var(--crolord-font-text);
+  --crolord-font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: var(--crolord-font-text);
+  --serif: var(--crolord-font-text);
+}
+
+:root:root {
+  --fct-font: var(--crolord-font-text);
+  --wp--preset--font-family--crolord-sf-sc: var(--crolord-font-text);
+  --wp--preset--font-family--crolord-sf-display: var(--crolord-font-text);
+  --wp--preset--font-family--crolord-sf-mono: var(--crolord-font-mono);
+}
+
+.fieldnotes-ui .comment-form {
+  --fct-font: var(--crolord-font-text);
+}
+
+#main-content :is(#home-title, .about-person-interests) {
+  font-family: var(--crolord-font-display) !important;
+  font-style: normal;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  letter-spacing: 0 !important;
+  word-spacing: normal;
+}
+
+#main-content #home-title {
+  color: var(--ink, #1d1d1f);
+  font-size: clamp(40px, 4.3vw, 56px) !important;
+  text-wrap: balance;
+}
+
+@media (min-width: 1600px) {
+  #main-content #home-title {
+    font-size: clamp(52px, 3.4vw, 72px) !important;
+  }
+}
+
+:root:root:root body,
+:root:root:root body :is(button, input, select, textarea),
+body :is(.entry-content, .editor-styles-wrapper)
+  :where(h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, a, span, th, td, figcaption, small):not(.dashicons),
+body :is(.entry-content svg, .crolord-architecture-viewer svg, svg.crolord-architecture-vector) :is(text, tspan),
+body :is(.entry-content, .editor-styles-wrapper) [style*="font-family" i],
+body :is(.editor-styles-wrapper, .interface-interface-skeleton, .components-modal__frame),
+body :is(.fnchat-signature, .fnchat-wordmark, .leaflet-container, .leaflet-control-zoom a, .marker-cluster div,
+  .leaflet-popup-close-button, .fntm-detail-close),
+#wpadminbar :is(.ab-item, .ab-label, .display-name),
+#adminmenu :is(.wp-menu-name, .wp-submenu a) {
+  font-family: var(--crolord-font-text) !important;
+}
+
+:root:root:root body :is(.reading-entry, .editor-styles-wrapper, .comments-area) :is(pre, code, kbd, samp),
+:root:root:root body :is(.reading-entry, .editor-styles-wrapper, .comments-area) :is(pre, code, kbd, samp) :where(span, a, strong, b, em, i),
+:root:root:root body .fct-editor-code > .fct-code-input {
+  font-family: var(--crolord-font-mono) !important;
+}

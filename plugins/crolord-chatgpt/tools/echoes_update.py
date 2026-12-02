@@ -30,6 +30,8 @@ class Updates:
             if name.endswith('.py'):ast.parse(data.decode(),feature_version=(3,9))
             decoded[name]=data
         if any(n not in decoded for n in ('echoes-server.py','echoes_files.py','echoes_mcp.py','echoes_update.py','echoes_sessions.py','echoes_events.py','echoes_artifacts.py','echoes_documents.py','echoes_toolbox.py','echoes_clock.py','echoes_bailian.py','echoes_names.py','vendor/pypdf/__init__.py')):raise ValueError('运行包缺少必要模块。')
+        if tuple(map(int,version.split('.'))) >= (1,19,0) and 'echoes_agent.py' not in decoded:raise ValueError('运行包缺少 Personal Agent 模块。')
+        if tuple(map(int,version.split('.'))) >= (1,19,5) and 'echoes_editorial.py' not in decoded:raise ValueError('运行包缺少文章编辑模块。')
         tree=ast.parse(decoded['echoes-server.py'].decode());source_version=next((n.value.value for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='VERSION' for t in n.targets) and isinstance(n.value,ast.Constant)),None)
         if source_version!=version:raise ValueError('运行包版本不一致。')
         digest=hashlib.sha256(json.dumps({n:hashlib.sha256(d).hexdigest() for n,d in decoded.items()},sort_keys=True,separators=(',',':')).encode()).hexdigest()

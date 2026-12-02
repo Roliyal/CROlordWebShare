@@ -1,1 +1,211 @@
-.cp-moments{--moments-ink:#292b29;--moments-muted:#6d716c;--moments-line:#e5e6e1;max-width:980px;color:var(--moments-ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}.cp-moments h1{font-size:25px;font-weight:500}.cp-moments h2{font-size:17px;font-weight:500;margin:0 0 14px}.cp-moments-intro,.cp-moments-help,.cp-moments-config p{color:var(--moments-muted);line-height:1.8}.cp-moments section,.cp-moments-config{border-top:1px solid var(--moments-line);padding:23px 0;margin:0}.cp-moments-notice{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.cp-moments-notice:empty{display:none}.cp-moments-status{white-space:pre-wrap;line-height:1.8}.cp-moments-actions{display:flex;gap:8px;flex-wrap:wrap}.cp-moments label{display:block;font-size:13px;line-height:1.7;margin:0 0 16px}.cp-moments input:not([type=checkbox]),.cp-moments select,.cp-moments textarea{display:block;width:100%;max-width:650px;box-sizing:border-box;margin-top:6px;border:1px solid #d6d9d3;border-radius:7px;padding:8px 10px;color:var(--moments-ink);font:inherit;background:#fff}.cp-moments select{max-width:360px}.cp-moments textarea{resize:vertical;min-height:125px}.cp-moments .cp-moments-check{display:flex;align-items:center;gap:6px}.cp-moments .button{border-radius:7px;border-color:#cbd0c8;background:#fafbf9;color:#343a34;min-height:34px}.cp-moments .button-primary{background:#343a34;border-color:#343a34;color:#fff}.cp-moments .button:disabled{opacity:.55}.cp-moments .button:focus-visible,.cp-moments summary:focus-visible{outline:2px solid #4c574a;outline-offset:3px}.cp-moments summary{cursor:pointer;font-size:14px}.cp-moments-config[open] summary{margin-bottom:16px}.cp-moments-login{margin:20px 0 0}.cp-moments-login img{display:block;max-width:100%;height:auto;background:#fff}.cp-moments-help{font-size:12px}.cp-moments-image-fields,.cp-moments-video-fields,.cp-moments-link-fields{margin:16px 0}.cp-moments-images,.cp-moments-cover{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.cp-moments-media-item{margin:0;position:relative;width:86px}.cp-moments-media-item img{display:block;width:86px;height:86px;object-fit:cover;border-radius:8px}.cp-moments-media-item button{display:block;margin-top:5px;padding:0;background:none;border:0;color:var(--moments-muted);font-size:12px;cursor:pointer}.cp-moments-history-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.cp-moments-history-head h2{margin:0}.cp-moments-job{padding:18px 0;border-bottom:1px solid var(--moments-line);overflow-wrap:anywhere}.cp-moments-job-head{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline}.cp-moments-job-head strong{font-weight:500}.cp-moments-job-state{color:var(--moments-muted);font-size:12px}.cp-moments-job p{white-space:pre-wrap;line-height:1.8;max-width:700px}.cp-moments-job-id{font-size:11px;color:var(--moments-muted)}.cp-moments [hidden]{display:none!important}@media(max-width:680px){.cp-moments input:not([type=checkbox]),.cp-moments select,.cp-moments textarea{font-size:16px}.cp-moments h1{font-size:22px}.cp-moments section{padding:20px 0}.cp-moments-history-head{align-items:flex-start}}
+.cp-moments {
+    --moments-ink: var(--cp-ink, #292b29);
+    --moments-muted: var(--cp-muted, #6d716c);
+    --moments-line: var(--cp-line, #e5e6e1);
+    color: var(--moments-ink);
+}
+
+.cp-moments-layout {
+    display: grid;
+    grid-template-columns: minmax(260px, .85fr) minmax(0, 1.4fr);
+    gap: 24px;
+    align-items: start;
+}
+
+.cp-moments-connection,
+.cp-moments-publishing {
+    display: grid;
+    gap: 20px;
+    min-width: 0;
+}
+
+.cp-moments .cp-admin-card {
+    min-width: 0;
+    margin: 0;
+}
+
+.cp-moments-notice,
+.cp-moments-restriction {
+    padding: 10px 14px;
+    border: 1px solid var(--moments-line);
+    border-radius: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.cp-moments-notice {
+    margin: 0 0 18px;
+    background: #fff;
+}
+
+.cp-moments-notice:empty,
+.cp-moments-capabilities:empty,
+.cp-moments-video-name:empty,
+.cp-moments [hidden] {
+    display: none;
+}
+
+.cp-moments-status,
+.cp-moments-capabilities,
+.cp-moments-help {
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.cp-moments-help,
+.cp-moments-capabilities,
+.cp-moments-job-state,
+.cp-moments-job-id {
+    color: var(--moments-muted);
+    font-size: 12px;
+}
+
+.cp-moments-actions,
+.cp-moments-history-head,
+.cp-moments-job-head,
+.cp-moments-images,
+.cp-moments-cover {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+}
+
+.cp-moments-account-actions {
+    border-top: 1px solid var(--moments-line);
+    margin-top: 16px;
+    padding-top: 10px;
+}
+
+.cp-moments .cp-moments-account-actions .button-link {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    text-decoration: none;
+}
+
+.cp-moments label {
+    display: block;
+    margin: 0 0 14px;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.cp-moments label > input:not([type=checkbox]),
+.cp-moments label > select,
+.cp-moments label > textarea {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin-top: 6px;
+    border: 1px solid #d6d9d3;
+    border-radius: 7px;
+    padding: 8px 10px;
+    background: #fdfdfb;
+    color: var(--moments-ink);
+    font: inherit;
+}
+
+.cp-moments label > textarea {
+    min-height: 125px;
+    resize: vertical;
+}
+
+.cp-moments .cp-moments-check {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.cp-moments-check > input {
+    margin: 0;
+}
+
+.cp-moments-config summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.cp-moments-config[open] summary,
+.cp-moments-login,
+.cp-moments-images:not(:empty),
+.cp-moments-cover:not(:empty) {
+    margin-bottom: 14px;
+}
+
+.cp-moments-login {
+    margin-top: 16px;
+}
+
+.cp-moments-login img {
+    display: block;
+    width: 220px;
+    max-width: 100%;
+    height: auto;
+}
+
+.cp-moments-media-item {
+    width: 86px;
+    margin: 0;
+}
+
+.cp-moments-media-item img {
+    display: block;
+    width: 86px;
+    height: 86px;
+    object-fit: cover;
+    border-radius: 8px;
+}
+
+.cp-moments-media-item button {
+    margin-top: 5px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--moments-muted);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.cp-moments-history-head {
+    justify-content: space-between;
+}
+
+.cp-moments-history-head h2 {
+    margin: 0;
+}
+
+.cp-moments-job {
+    padding: 16px 0;
+    border-bottom: 1px solid var(--moments-line);
+    overflow-wrap: anywhere;
+}
+
+.cp-moments-job:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.cp-moments-job p {
+    white-space: pre-wrap;
+}
+
+.cp-moments-job .button + .button {
+    margin-left: 8px;
+}
+
+@media (max-width: 1080px) {
+    .cp-moments-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+    }
+}
+
+@media (max-width: 680px) {
+    .cp-moments label > input:not([type=checkbox]),
+    .cp-moments label > select,
+    .cp-moments label > textarea {
+        font-size: 16px;
+    }
+}

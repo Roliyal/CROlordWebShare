@@ -109,12 +109,21 @@ function crolord_likes_delete_post($post_id) {
 add_action('deleted_post', 'crolord_likes_delete_post');
 
 function crolord_article_action_icon($name) {
+    if ($name === 'like') {
+        return '<svg class="crolord-high-five" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+            . '<path d="M7.3 16.4c.7-.6 1.4-2.9 3.7-2.9s3 2.3 3.7 2.9c1.8 1.7.3 4-1.7 3.3a5.8 5.8 0 0 0-4 0c-2 .7-3.5-1.6-1.7-3.3Z"/>'
+            . '<ellipse fill="currentColor" stroke="none" cx="4.7" cy="12.2" rx="1.2" ry="1.55" transform="rotate(-25 4.7 12.2)"/>'
+            . '<ellipse fill="currentColor" stroke="none" cx="8.5" cy="8.7" rx="1.27" ry="1.64" transform="rotate(-12 8.5 8.7)"/>'
+            . '<ellipse fill="currentColor" stroke="none" cx="13" cy="8.7" rx="1.27" ry="1.64" transform="rotate(12 13 8.7)"/>'
+            . '<ellipse fill="currentColor" stroke="none" cx="17" cy="12.2" rx="1.2" ry="1.55" transform="rotate(25 17 12.2)"/>'
+            . '<path d="m17.5 6.7 1.2-2"/>'
+            . '<path class="crolord-high-five-impact" d="m20 8.7 2.1-.8"/>'
+            . '</svg>';
+    }
     $paths = array(
-        'like'=>'<path d="M16.8 4.2a4.5 4.5 0 0 0-6.3.1l-.5.5-.5-.5a4.5 4.5 0 0 0-6.4 6.3L10 17l6.9-6.4a4.5 4.5 0 0 0-.1-6.4Z"/>',
         'wechat'=>'<path d="M11.9 11.8c-1 .5-2.2.8-3.5.8-.8 0-1.6-.1-2.3-.3l-2.4 1 .7-2A4.8 4.8 0 0 1 2 7.5C2 4.7 4.9 2.6 8.4 2.6s6.3 2.1 6.3 4.9"/><path d="M17.9 14.9c.7-.7 1.1-1.6 1.1-2.5 0-2.3-2.3-4.1-5.1-4.1s-5.1 1.8-5.1 4.1 2.3 4.1 5.1 4.1c.7 0 1.3-.1 1.9-.3l2 .9-.5-1.7.6-.5Z"/><path d="M5.9 6.3h.1m4.5 0h.1m1.2 5.1h.1m4 0h.1" stroke-width="2"/>',
         'weibo'=>'<path d="M13.8 9.2c.8-2.7-1.5-3.1-4.1-1.9.9-2.9-.7-3.1-2.8-1.5C4.2 7.8 2.3 10 2.3 12.3c0 2.7 3.5 4.8 7.6 4.5 4.2-.3 7.2-2.7 6.8-5.1-.2-1.2-1.2-2-2.9-2.5Z"/><ellipse cx="9" cy="12.4" rx="3.4" ry="2.5" transform="rotate(-12 9 12.4)"/><circle cx="8.1" cy="12.2" r=".7" fill="currentColor" stroke="none"/><path d="M13.7 3.3a4.6 4.6 0 0 1 4.7 4.1M14 5.8a2 2 0 0 1 1.9 1.8"/>',
         'x'=>'<path d="M3 3h3.9L17 17h-3.9L3 3Z"/><path d="M16.8 3 3.2 17"/>',
-        'qq'=>'<path d="M6.2 6.7c-.1-2.7 1.4-4.5 3.8-4.5s3.9 1.8 3.8 4.5l.9 2.1c1.7 2.3 2.4 4.9 1.5 5.3-.4.2-1-.2-1.7-.8.1 1.7-.6 2.8-1.7 3.3l1.4.7c.5.3.3.8-.5.8h-2.4L10 17.4l-1.3.7H6.3c-.8 0-1-.5-.5-.8l1.4-.7c-1.1-.5-1.8-1.6-1.7-3.3-.7.6-1.3 1-1.7.8-.9-.4-.2-3 1.5-5.3l.9-2.1Z"/><path d="M8.2 8.5c1.1.6 2.5.6 3.6 0M8.5 6.1v.5m3-.5v.5M6.1 10.6c2.4 1 5.4 1 7.8 0"/>',
     );
     if (!isset($paths[$name])) return '';
     return '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $paths[$name] . '</svg>';
@@ -134,7 +143,8 @@ function crolord_article_actions_assets() {
         'shareHelpLabel'=>__('微信分享方式', 'crolord'),
         'wechatMenu'=>__('点微信右上角「···」，选择「分享到朋友圈」或「发送给朋友」。', 'crolord'),
         'shareUnavailable'=>__('此浏览器无法打开系统分享。请在微信中打开文章，再从右上角「···」分享。', 'crolord'),
-        'shareError'=>__('系统分享未打开，可使用浏览器的分享菜单选择微信。', 'crolord'),
+        'shareError'=>__('系统分享未能完成。可复制文章链接，在微信中打开后从右上角分享。', 'crolord'),
+        'shareFallback'=>__('若微信提示分享失败，可复制文章链接，在微信中打开后从右上角分享。', 'crolord'),
     ));
 }
 add_action('wp_enqueue_scripts', 'crolord_article_actions_assets', 110);
@@ -145,18 +155,17 @@ function crolord_article_actions($post_id) {
     $url = get_permalink($post);
     $title = fieldnotes_clean_text(get_the_title($post));
     $image = crolord_social_image();
-    $wechat_url = add_query_arg('wxshare', substr(hash('sha256', $image . '|' . $title . '|' . ($post->post_modified_gmt ?? '')), 0, 12), $url);
     $links = array(
         'weibo'=>array(__('分享到微博', 'crolord'), add_query_arg(array_map('rawurlencode', array('url'=>$url, 'title'=>$title, 'pic'=>$image)), 'https://service.weibo.com/share/share.php')),
         'x'=>array(__('分享到 X', 'crolord'), add_query_arg(array_map('rawurlencode', array('url'=>$url, 'text'=>$title)), 'https://x.com/intent/tweet')),
-        'qq'=>array(__('分享到 QQ', 'crolord'), add_query_arg(array_map('rawurlencode', array('url'=>$url, 'title'=>$title, 'summary'=>crolord_social_description(), 'pics'=>$image)), 'https://connect.qq.com/widget/shareqq/index.html')),
     );
     ?>
-    <div class="crolord-article-actions" data-article-actions data-post-id="<?php echo absint($post_id); ?>" data-share-url="<?php echo esc_url($wechat_url); ?>" data-share-title="<?php echo esc_attr($title); ?>" data-share-description="<?php echo esc_attr(crolord_social_description()); ?>" data-share-image="<?php echo esc_url($image); ?>">
+    <div class="crolord-article-actions" data-article-actions data-post-id="<?php echo absint($post_id); ?>" data-share-url="<?php echo esc_url($url); ?>" data-share-title="<?php echo esc_attr($title); ?>" data-share-description="<?php echo esc_attr(crolord_social_description()); ?>" data-share-image="<?php echo esc_url($image); ?>">
         <div class="crolord-like-wrap">
             <button class="crolord-action crolord-like" type="button" data-like aria-pressed="false" aria-label="<?php esc_attr_e('喜欢这篇文章', 'crolord'); ?>"><?php echo crolord_article_action_icon('like'); ?></button>
             <span class="crolord-action-status screen-reader-text" data-like-status role="status"></span>
         </div>
+        <?php crolord_section_support_render($post_id); ?>
         <div class="crolord-share-actions" role="group" aria-label="<?php esc_attr_e('分享文章', 'crolord'); ?>">
             <button class="crolord-action" type="button" data-wechat aria-label="<?php esc_attr_e('微信分享', 'crolord'); ?>" title="<?php esc_attr_e('微信分享', 'crolord'); ?>"><?php echo crolord_article_action_icon('wechat'); ?></button>
             <?php foreach ($links as $network=>$link) : ?><a class="crolord-action" data-share-network="<?php echo esc_attr($network); ?>" href="<?php echo esc_url($link[1]); ?>" target="_blank" rel="noopener noreferrer" aria-label="<?php echo esc_attr($link[0]); ?>" title="<?php echo esc_attr($link[0]); ?>"><?php echo crolord_article_action_icon($network); ?></a><?php endforeach; ?>

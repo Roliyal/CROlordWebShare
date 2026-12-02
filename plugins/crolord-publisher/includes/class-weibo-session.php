@@ -4,19 +4,25 @@ if (!defined('ABSPATH')) { exit; }
 /** A deliberately allowlisted, credential-free report for the settings page. */
 final class Crolord_Publisher_Weibo_Connection_Error extends RuntimeException {
     public $diagnostic;
-    public function __construct($message,$diagnostic) { parent::__construct($message);$this->diagnostic=$diagnostic; }
+    public $reason;
+    public function __construct($message, $diagnostic, $reason = 'unverified') {
+        parent::__construct($message);
+        $this->diagnostic = $diagnostic;
+        $this->reason = $reason;
+    }
 }
 
 /** First-party web-session adapter. Not an official Weibo Open Platform SDK. */
 final class Crolord_Publisher_Weibo_Session {
     const OPTION = 'crolord_publisher_weibo_web';
+    const KEEPALIVE = 'crolord_publisher_weibo_keepalive';
     const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
     public static function config() {
-        return wp_parse_args(get_option(self::OPTION,array()),array('uid'=>'','name'=>'','session'=>'','verified'=>0,'revision'=>0,'image_mb'=>5,'video_mb'=>100,'protocol'=>0,'enabled'=>false,'status'=>'尚未在插件内连接微博'));
+        return wp_parse_args(get_option(self::OPTION,array()),array('uid'=>'','name'=>'','session'=>'','verified'=>0,'last_check'=>0,'revision'=>0,'image_mb'=>5,'video_mb'=>100,'protocol'=>0,'enabled'=>false,'health'=>'','status'=>'尚未在插件内连接微博'));
     }
     public static function save($c) { if(!update_option(self::OPTION,$c,false)&&get_option(self::OPTION)!==$c){throw new RuntimeException('微博设置保存失败，已停止。');} }
-    public static function jar() {
-        $raw=Crolord_Publisher_Store::decrypt(self::config()['session']);
+    public static function jar($config = null) {
+        $raw=Crolord_Publisher_Store::decrypt(($config ?? self::config())['session']);
         $jar=json_decode($raw,true);
         if (!is_array($jar)||!$jar) { throw new RuntimeException('微博尚未连接或授权无法解密，请在 Publisher 重新扫码登录。'); }
         return $jar;
@@ -154,7 +160,7 @@ final class Crolord_Publisher_Weibo_Session {
         if(is_array($context)){$lines[]='SSO steps='.count($context['visited']??array()).' blocked_target='.(!empty($context['blocked'])?'yes':'no');}
         $lines[]='homepage self_config='.(is_array($home)&&self::uid($home['uid']??'')?'present':'absent');
         foreach(array_slice($rows,-24)as$row){$lines[]=$row;}
-        return new Crolord_Publisher_Weibo_Connection_Error($message,implode("\n",$lines));
+        return new Crolord_Publisher_Weibo_Connection_Error($message, implode("\n", $lines), $reason);
     }
     /** Parse one static JSON assignment only. Never evaluate response scripts. */
     public static function home_identity($body) {
@@ -173,17 +179,34 @@ final class Crolord_Publisher_Weibo_Session {
         return null;
     }
     public static function identity(&$jar,$home=null,$context=array()) {
-        $uid='';$trace=$context['trace']??array();$reason='unverified';
+        $uid='';$trace=$context['trace']??array();$reason='unverified';$rejected=0;
         foreach(array('get_config','get') as $endpoint){
             try{
-                $d=self::request('https://weibo.com/ajax/config/'.$endpoint,'GET',null,$jar,'核对微博本人会话','application/x-www-form-urlencoded',array(),false,$trace);self::accepted($d,'核对微博本人会话');
+                $d=self::request('https://weibo.com/ajax/config/'.$endpoint,'GET',null,$jar,'核对微博本人会话','application/x-www-form-urlencoded',array(),false,$trace);
+                if (in_array($d['ok'] ?? null, array(-100, '-100'), true)) { $rejected++; }
+                self::accepted($d,'核对微博本人会话');
                 $data=$d['data']??$d;$candidate=$data['uid']??$data['user']['idstr']??$data['user']['id']??'';$logged=$data['login']??$data['islogin']??false;
                 if(in_array($logged,array(true,1,'1'),true)&&self::uid($candidate)){$uid=(string)$candidate;break;}
             }catch(Throwable $e){/* Only fixed read probes may fall back; diagnostics retain their outcome. */}
         }
         if($uid===''){
             try{
-                if($home===null){$r=self::request('https://weibo.com/','GET',null,$jar,'读取微博首页身份','application/x-www-form-urlencoded',array(),true,$trace);$home=$r['http']===200?self::home_identity($r['body']):null;}
+                if ($home === null) {
+                    $r = self::request('https://weibo.com/', 'GET', null, $jar, '读取微博首页身份', 'application/x-www-form-urlencoded', array(), true, $trace);
+                    if ($r['http'] >= 300 && empty($context['restored'])) {
+                        $target = self::redirect_url($r['location'], 'https://weibo.com/');
+                        if (self::login_url($target) && $target !== 'https://weibo.com/') {
+                            $context['restored'] = true;
+                            $context['visited'] = $context['visited'] ?? array();
+                            $landing = self::follow_login($target, $jar, '恢复微博会话', false, $trace, $context['visited']);
+                            $context['trace'] = $trace;
+                            $home = $landing['http'] === 200 ? self::home_identity($landing['body']) : null;
+                            return self::identity($jar, $home, $context);
+                        }
+                        if ($target && !self::login_url($target)) { $context['blocked'] = true; }
+                    }
+                    $home = $r['http'] === 200 ? self::home_identity($r['body']) : null;
+                }
                 if(is_array($home)&&self::uid($home['uid']??'')){
                     // This endpoint has no target UID: it must identify the
                     // authenticated self, unlike public /profile/info?uid=… .
@@ -196,10 +219,14 @@ final class Crolord_Publisher_Weibo_Session {
                         else{$reason='self_fields_unrecognized';}
                     }
                 }else{$reason='homepage_self_missing';}
-            }catch(Throwable $e){$reason='self_probe_failed';}
+            } catch (Crolord_Publisher_Weibo_Connection_Error $e) { throw $e; }
+            catch (Throwable $e) { $reason = 'self_probe_failed'; }
         }
         if($uid===''){
-            $message=self::cookie_value($jar,'https://weibo.com/','SUB')===''?'微博未建立桌面登录 Cookie，请重新扫码；可复制下方诊断检查票据交换结果。':'微博本人会话尚未通过核验，未保存为已登录。请查看下方各步骤结果；Cookie 存在不代表已登录。';
+            if ($rejected === 2 && $reason === 'homepage_self_missing') { $reason = 'session_rejected'; }
+            $message = $reason === 'session_rejected'
+                ? '微博已拒绝当前会话，请在 Publisher 重新扫码核对本人账号。'
+                : '暂未核验微博本人账号，请查看连接诊断，稍后再检查。';
             throw self::connection_error($message,$jar,$trace,$home,$reason,$context);
         }
         if(is_array($home)&&self::uid($home['uid']??'')&&$home['uid']!==$uid){throw self::connection_error('微博首页与本人接口返回不同账号，已停止保存连接。',$jar,$trace,$home,'self_uid_conflict',$context);}
@@ -211,15 +238,100 @@ final class Crolord_Publisher_Weibo_Session {
     }
     public static function uid($id) { return (is_string($id)||is_int($id))&&preg_match('/^[1-9][0-9]{0,23}$/D',(string)$id); }
     public static function connection_generation($c=null) { $c=$c??self::config();return hash('sha256',$c['session'].'|'.(int)($c['revision']??0)); }
+
+    public static function boot() {
+        add_action(self::KEEPALIVE, array(__CLASS__, 'keepalive'));
+        add_action('admin_init', array(__CLASS__, 'schedule_keepalive'));
+    }
+
+    public static function schedule_keepalive() {
+        $c = self::config();
+        if ($c['uid'] && $c['session'] && !wp_next_scheduled(self::KEEPALIVE)) {
+            wp_schedule_event(time() + 60, 'hourly', self::KEEPALIVE);
+        }
+    }
+
+    public static function keepalive() {
+        $c = self::config();
+        $next = self::next_keepalive($c);
+        if (!$next || $next > time()) { return; }
+        try { self::verify_saved($c); }
+        catch (Throwable $e) { /* The check records a sanitized status and preserves the saved account. */ }
+    }
+
+    public static function next_keepalive($config = null) {
+        $c = $config ?? self::config();
+        if (!$c['enabled'] || !$c['uid'] || !$c['session'] || $c['health'] === 'reauth') { return 0; }
+        return max((int) $c['verified'], (int) $c['last_check']) + 3600;
+    }
+
+    public static function verify_saved($before = null) {
+        $before = $before ?? self::config();
+        $generation = self::connection_generation($before);
+        $jar = array();
+        try {
+            try { $jar = self::jar($before); }
+            catch (RuntimeException $error) { throw self::connection_error($error->getMessage(), $jar, array(), null, 'session_rejected'); }
+            $who = self::identity($jar);
+            if ((string) $before['uid'] !== $who['uid']) {
+                throw self::connection_error('微博返回了不同的本人账号，请核对后重新扫码。', $jar, array(), null, 'self_uid_conflict');
+            }
+        } catch (Crolord_Publisher_Weibo_Connection_Error $e) {
+            self::record_health($generation, $e);
+            throw $e;
+        }
+        $result = Crolord_Publisher_Store::locked(function () use ($generation, $who, $jar) {
+            $c = self::config();
+            if (!hash_equals($generation, self::connection_generation($c))) {
+                throw new RuntimeException('微博授权已更新，请检查最新连接。');
+            }
+            if ((int) $c['protocol'] !== Crolord_Publisher_Weibo_Native::PROTOCOL) {
+                $c['enabled'] = false;
+                $c['revision']++;
+                $c['protocol'] = Crolord_Publisher_Weibo_Native::PROTOCOL;
+            }
+            if ($jar !== self::jar($c)) { $c['session'] = Crolord_Publisher_Store::encrypt(wp_json_encode($jar)); }
+            $c['name'] = $who['name'];
+            $c['verified'] = time();
+            $c['last_check'] = $c['verified'];
+            $c['health'] = 'verified';
+            $c['status'] = '本人账号已核验，会话已加密保存。';
+            self::save($c);
+            return Crolord_Publisher_Weibo_Native::binding($c);
+        });
+        if (is_wp_error($result)) { throw new RuntimeException($result->get_error_message()); }
+        return $result;
+    }
+
+    public static function record_health($generation, $error) {
+        Crolord_Publisher_Store::locked(function () use ($generation, $error) {
+            $c = self::config();
+            if (!hash_equals($generation, self::connection_generation($c))) { return; }
+            $reauth = in_array($error->reason, array('session_rejected', 'self_uid_conflict'), true);
+            $c['health'] = $reauth ? 'reauth' : 'unverified';
+            $c['last_check'] = time();
+            $c['status'] = $reauth ? '需要重新扫码核验微博账号。' : '暂时无法核验微博，已保留上次验证的会话。';
+            self::save($c);
+        });
+    }
     public static function connected($jar,$identity,$generation=null,$qr=null,$native=false) {
         $result=Crolord_Publisher_Store::locked(function()use($jar,$identity,$generation,$qr,$native){
             $c=self::config();if($generation!==null&&!hash_equals($generation,self::connection_generation($c))){throw new RuntimeException('微博授权已改变，未覆盖新的连接设置。');}
             if($qr!==null){$state=json_decode(Crolord_Publisher_Store::decrypt((string)get_transient($qr['key'])),true);if(!is_array($state)||!hash_equals($state['handle'],$qr['handle'])||$state['expires']<=time()||(isset($qr['lease'])&&($state['lease']??'')!==$qr['lease'])){throw new RuntimeException('登录二维码已改变或已过期，未保存旧扫码结果。');}}
-            $c['uid']=$identity['uid'];$c['name']=$identity['name'];$c['session']=Crolord_Publisher_Store::encrypt(wp_json_encode($jar));$c['verified']=time();$c['revision']=(int)$c['revision']+1;if($native){$c['protocol']=2;$c['enabled']=false;$c['status']='本人 UID 已核验；核对账号后启用插件内自动发布';}self::save($c);if($qr!==null){delete_transient($qr['key']);}return true;
+            if (!$native || (string) $c['uid'] !== (string) $identity['uid'] || (int) $c['protocol'] !== Crolord_Publisher_Weibo_Native::PROTOCOL) { $c['revision']++; }
+            $c['uid'] = $identity['uid'];
+            $c['name'] = $identity['name'];
+            $c['session'] = Crolord_Publisher_Store::encrypt(wp_json_encode($jar));
+            $c['verified'] = $c['last_check'] = time();
+            $c['health'] = 'verified';
+            if ($native) { $c['protocol'] = Crolord_Publisher_Weibo_Native::PROTOCOL; $c['enabled'] = false; $c['status'] = '本人 UID 已核验，核对账号后可启用自动发布'; }
+            self::save($c);
+            if ($qr !== null) { delete_transient($qr['key']); }
+            return true;
         });if(is_wp_error($result)){throw new RuntimeException('账号设置正在更新，请稍后重新连接。');}
     }
     public static function refresh($jar,$uid,$generation=null) {
-        $result=Crolord_Publisher_Store::locked(function()use($jar,$uid,$generation){$c=self::config();if((string)$c['uid']!==(string)$uid||!$c['session']){return false;}if($generation!==null&&!hash_equals($generation,hash('sha256',$c['session']))){return false;}$c['session']=Crolord_Publisher_Store::encrypt(wp_json_encode($jar));self::save($c);return true;});
+        $result=Crolord_Publisher_Store::locked(function()use($jar,$uid,$generation){$c=self::config();if((string)$c['uid']!==(string)$uid||!$c['session']){return false;}if($generation!==null&&!hash_equals($generation,self::connection_generation($c))){return false;}if($jar!==self::jar($c)){$c['session']=Crolord_Publisher_Store::encrypt(wp_json_encode($jar));}$c['verified']=time();$c['health']='verified';$c['status']='本人账号已核验，会话已加密保存。';self::save($c);return true;});
         if(is_wp_error($result)){throw new RuntimeException('微博授权正在更新，请稍后再试。');}
     }
     public static function signin_url() {
@@ -284,7 +396,7 @@ final class Crolord_Publisher_Weibo_Session {
         }
         return '';
     }
-    public static function follow_login($url,&$jar,$stage,$session_landing=false) {
+    public static function follow_login($url,&$jar,$stage,$session_landing=false,&$trace=null,&$history=null) {
         $url=self::redirect_url($url,'https://passport.weibo.com/');$visited=array();
         for($i=0;$i<=5;$i++){
             if(!self::login_url($url)){
@@ -298,7 +410,8 @@ final class Crolord_Publisher_Weibo_Session {
             }
             if($i===5){break;}
             if(isset($visited[$url])){throw new RuntimeException($stage.'：登录跳转出现循环（'.self::safe_login_target($url).'），已停止。');}$visited[$url]=true;
-            $r=self::request($url,'GET',null,$jar,$stage,'application/x-www-form-urlencoded',array(),true);
+            if (is_array($history)) { $history[] = self::safe_login_target($url); }
+            $r=self::request($url,'GET',null,$jar,$stage,'application/x-www-form-urlencoded',array(),true,$trace);
             if($r['http']>=300){$location=$r['location'];}
             else{$location=self::response_login_location($r['body']);if($location===''){return $r;}}
             $next=self::redirect_url($location,$url);

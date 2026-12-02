@@ -13,7 +13,7 @@ final class Crolord_Publisher_Preparation {
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . Crolord_Publisher_Store::table() . ' WHERE post_id=%d AND platform=%s LIMIT 1', $post_id, $platform), ARRAY_A);
     }
     public static function reserve($post_id, $platform, $selection) {
-        if (!in_array($platform, array('weibo', 'x', 'xiaohongshu', 'douyin'), true)) { throw new RuntimeException('同步平台无效，未建立任务。'); }
+        if (!isset(Crolord_Publisher_Platforms::selectable()[$platform])) { throw new RuntimeException('同步平台无效，未建立任务。'); }
         global $wpdb;
         $p = array('preparation' => 1, 'format' => 9, 'requested_by' => (int) $selection['requested_by'], 'title' => $selection['title'] ?: wp_strip_all_tags(get_the_title($post_id)), 'url' => '', 'images' => array(), 'not_before' => (int) ($selection['not_before'] ?? 0));
         if($platform==='douyin'){$p['douyin_protocol']=Crolord_Publisher_Douyin::PROTOCOL;}
@@ -33,7 +33,9 @@ final class Crolord_Publisher_Preparation {
         return (bool) $changed;
     }
     public static function note($job, $message, $waiting = false) {
-        return self::write($job, array('state' => $waiting ? 'preparing' : 'prepare_failed', 'error_text' => $message));
+        $state = $waiting ? 'preparing' : 'prepare_failed';
+        if ($job['state'] === $state && $job['error_text'] === $message) { return false; }
+        return self::write($job, array('state' => $state, 'error_text' => $message));
     }
     public static function commit($job, $p) {
         if (!self::mutable($job)) { return 0; }

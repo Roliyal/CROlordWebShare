@@ -1,6 +1,3 @@
-:root {
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, "Segoe UI", sans-serif;
-}
 body { -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font-family: inherit; }
 .fn-accordion-content {
@@ -17,8 +14,7 @@ button, input, select, textarea { font-family: inherit; }
   backdrop-filter: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .boughs-index-item,
-  .crolord-work,
+  
   .fave-card {
     transition: background-color .18s ease, opacity .28s ease;
   }
@@ -66,20 +62,12 @@ body a:focus {
   text-decoration: none !important;
   background-image: none !important;
 }
-body a::selection,
-::selection {
-  background: #e8e8ec;
-  color: #1d1d1f;
-  text-decoration: none;
-}
 .primary-nav a:after,
 .post-title a:after,
-.boughs-work-filter a:after,
 .boughs-topic-filter a:after {
   display: none !important;
 }
 .primary-nav a,
-.boughs-work-filter a,
 .boughs-topic-filter a,
 .boughs-fave-filters a,
 .entry-content a {
@@ -92,11 +80,19 @@ body a::selection,
 body.fieldnotes-ui {
   --fn-field-fill:#fff;
 }
+body.fieldnotes-ui :focus:not(:where(#wpadminbar *)),
+body.fieldnotes-ui .fn-keepsake-choose input:focus-visible + svg,
+body.fieldnotes-ui .fct-avatar-option:not(.is-selected) input:not(:checked):focus-visible + img {
+  outline: none !important;
+}
+body.fieldnotes-ui .fct-avatar-option input:focus-visible + img {
+  outline-width: 1px;
+  outline-offset: 2px;
+}
 body.fieldnotes-ui :is(input, textarea, select, [contenteditable=true]) {
   caret-color: #1d1d1f;
 }
 body.fieldnotes-ui :is(input, textarea, select, [contenteditable=true]):focus {
-  outline: 0 !important;
   box-shadow: none !important;
 }
 body.fieldnotes-ui :is(input, textarea):focus::placeholder {
@@ -134,13 +130,14 @@ body.fieldnotes-ui .fnchat-compose:focus-within {
   border-color: #ededf0;
   background: #f7f7f8;
 }
-body.fieldnotes-ui .fn-market-write :is(input, textarea),
-body.fieldnotes-ui .fn-market-write :is(input, textarea):focus {
-  border-color: #e1e1e6;
-  background: #fff;
-}
 body.fieldnotes-ui .site-search:focus-within {
   background: transparent;
+}
+body.fieldnotes-ui .discovery-search:focus-within {
+  border-color: transparent;
+}
+body.fieldnotes-ui :is( .widget_search .search-field, .wp-block-search__input):focus {
+  border-color: #e1e1e5;
 }
 body.fieldnotes-ui .fct-emoji-editor:focus::before {
   content: none;
@@ -153,32 +150,17 @@ body.fieldnotes-ui .fct-emoji-editor {
 body.fieldnotes-ui :is(.site-search, .fnchat-password-field, .fnchat-compose, .fct-composer-shell, .fn-market-search-field) :is(input, textarea, [contenteditable=true]):focus {
   border-color: transparent;
 }
-html.fn-keyboard-focus body.fieldnotes-ui :is(input, textarea, select, [contenteditable=true]):focus {
-  outline: 1px solid #86868b !important;
-  outline-offset: 1px;
-}
 body.fieldnotes-ui input:-webkit-autofill,
 body.fieldnotes-ui input:-webkit-autofill:focus {
   -webkit-text-fill-color: #1d1d1f;
   -webkit-box-shadow: 0 0 0 1000px var(--fn-field-fill) inset !important;
 }
-body.fieldnotes-ui :is(input, textarea, [contenteditable=true], [contenteditable=true] *)::selection {
-  background: #e8e8ed;
-  color: #1d1d1f;
-  text-decoration: none;
-}
 body.fieldnotes-ui :where(.reading-lead, .reading-story .entry-content > p, .topic-description, .page-description, .boughs-heading > p, .fnchat-message-body > p, .comment-content > p) {
   overflow: clip;
 }
-html.fn-focus-ready:not(.fn-keyboard-focus) body.fieldnotes-ui :focus {
-  outline: 0 !important;
-}
-body.fieldnotes-ui :is(a, button, summary):focus-visible {
-  outline: 1px solid #86868b;
-  outline-offset: 1px;
-}
-body.fieldnotes-ui :is(main, section, article, header, h1, h2, h3)[tabindex="-1"]:focus {
-  outline: 0 !important;
+/* Give keyboard navigation a cue without drawing another border. */
+html.fn-focus-ready.fn-keyboard-focus body.fieldnotes-ui :where(a[href], button, summary, select, [role="button"], [role="tab"]):focus-visible:not(:where(#wpadminbar *, .skip-link)) {
+  opacity: .78;
 }
 body.fieldnotes-ui :is(.primary-nav a, .crolord-mobile-nav a, .boughs-fave-filters a, .reading-category, .boughs-heading h1, .boughs-index-heading h1, .boughs-index-heading h1 > span, .page-title, .fntm-map-intro h1, .fntm-map-intro h2) {
   color: var(--ink,#1d1d1f);
@@ -191,21 +173,21 @@ body.fieldnotes-ui .comments-area .comment-list .children {
   background: transparent;
 }
 body.fieldnotes-ui .comments-area .comment-list > li {
-  padding: 10px 0 20px;
+  padding: 6px 0 10px;
 }
 body.fieldnotes-ui .comments-area .comment-list > li + li {
-  margin-top: 28px;
+  margin-top: 18px;
 }
 body.fieldnotes-ui .comments-area .comment-list .children {
-  margin: 22px 0 0 52px;
+  margin: 16px 0 0 52px;
   padding: 0;
 }
 body.fieldnotes-ui .comments-area .comment-list .children li {
   margin: 0;
-  padding: 10px 0;
+  padding: 6px 0;
 }
 body.fieldnotes-ui .comments-area .comment-list .children li + li {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 body.fieldnotes-ui .comments-area .comment-list .children .children {
   margin-left: 16px;
@@ -221,6 +203,38 @@ body.fieldnotes-ui .comments-area .comment-list .children .avatar {
 body.fieldnotes-ui .comments-area .comment-list .comment-content p {
   margin: 8px 0;
 }
+.comments-area .comment-list .crolord-comment .comment-author {
+  min-height: 0;
+  padding-top: 2px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.comments-area .comment-list .crolord-comment .comment-content {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100%, 68ch);
+  margin-top: 6px;
+  padding: 8px 13px;
+  border-radius: 5px 14px 14px;
+  background: var(--wash, #f5f5f7);
+  color: var(--ink, #1d1d1f);
+  overflow-wrap: anywhere;
+}
+body.fieldnotes-ui .comments-area .comment-list .crolord-comment .comment-content > :first-child {
+  margin-top: 0;
+}
+body.fieldnotes-ui .comments-area .comment-list .crolord-comment .comment-content > :last-child {
+  margin-bottom: 0;
+}
+.comments-area .comment-list .crolord-comment .reply {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 5px;
+}
+.comments-area .comment-list .crolord-comment .reply:empty {
+  display: none;
+}
 body.fieldnotes-ui .comments-area .comment-list .comment-respond {
   margin: 24px 0;
   padding: 18px 0;
@@ -228,7 +242,14 @@ body.fieldnotes-ui .comments-area .comment-list .comment-respond {
   border-radius: 0;
   background: transparent;
 }
+:root:root:root body :is(.crolord-comments-heading, .comments-area .comment-reply-title) {
+  font-size: 24px !important;
+  line-height: 1.3 !important;
+}
 @media (max-width: 680px) {
+  :root:root:root body :is(.crolord-comments-heading, .comments-area .comment-reply-title) {
+    font-size: 22px !important;
+  }
   body.fieldnotes-ui .comments-area .comment-list .children {
     margin-left: 24px;
   }
@@ -253,7 +274,7 @@ html:root:root body :is(a, a *, button, button *, summary, summary *, label, lab
 }
 html:root:root body ::selection {
   color: inherit;
-  background: #e5e5e9;
+  background: rgba(137, 192, 253, .63);
   text-decoration: none !important;
   text-shadow: none;
 }
@@ -265,14 +286,70 @@ body :where(h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, pre, code, td, th
   -webkit-user-select: text;
   user-select: text;
 }
-body :where(input, textarea, [contenteditable=true], [contenteditable=true] *) {
+body :where(input, textarea, :read-write) {
   -webkit-user-select: text;
   user-select: text;
 }
-html:root:root body :where(main, section, article, aside, nav, header, footer, figure, form, fieldset, dialog, div, ul, ol, dl, table, thead, tbody, tfoot, tr)::selection {
+html:root:root body :where(main, section, article, aside, nav, header, footer, figure, form, fieldset, dialog, div, ul, ol, dl, table, thead, tbody, tfoot, tr):where(:read-only)::selection {
   background: transparent;
+}
+html.crolord-text-selection:root:root::selection,
+html.crolord-text-selection:root:root :where(:read-only)::selection {
+  background-color: transparent;
+}
+:where(:read-only):not(:where([aria-hidden=true], [aria-hidden=true] *, .screen-reader-text, .screen-reader-text *))::highlight(crolord-selection) {
+  background-color: rgba(137, 192, 253, .63);
 }
 body :where(svg, svg *, img, video, canvas, [aria-hidden=true], [aria-hidden=true] *, .screen-reader-text, .screen-reader-text *) {
   -webkit-user-select: none !important;
   user-select: none !important;
+}
+
+/* Fade the bottom of the sticky homepage header into the reading section. */
+.home .gallery-header.is-scrolled {
+  background: var(--paper, #fff);
+  box-shadow: none;
+}
+.home .gallery-header.is-scrolled::after {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: -1;
+  height: clamp(22px, 2.4vw, 34px);
+  background: linear-gradient(var(--paper, #fff), transparent);
+  pointer-events: none;
+  content: "";
+}
+@supports ((backdrop-filter: blur(7px)) or (-webkit-backdrop-filter: blur(7px))) and
+  ((mask-image: linear-gradient(#000, transparent)) or (-webkit-mask-image: linear-gradient(#000, transparent))) {
+  .home .gallery-header.is-scrolled::after {
+    background: var(--paper, #fff);
+    -webkit-backdrop-filter: blur(7px);
+    backdrop-filter: blur(7px);
+    -webkit-mask-image: linear-gradient(#000, transparent);
+    mask-image: linear-gradient(#000, transparent);
+  }
+}
+
+.page-home #latest-notes .sidebar > .widget:has(> .wp-block-search:only-child) {
+  display: none;
+}
+@media (min-width: 681px) {
+  .page-home #latest-notes .sidebar {
+    display: block;
+    align-self: start;
+    margin-top: 0;
+    padding-top: 4px;
+  }
+}
+
+.page-home #latest-notes .post-card:first-child .post-card-main,
+.page-home #latest-notes .post-card:first-child .post-excerpt {
+  max-width: none;
+}
+.page-home #latest-notes .post-card:first-child .post-title {
+  text-wrap: wrap;
+}
+.page-home #latest-notes .post-card:first-child .post-excerpt {
+  display: block;
+  overflow-wrap: anywhere;
 }

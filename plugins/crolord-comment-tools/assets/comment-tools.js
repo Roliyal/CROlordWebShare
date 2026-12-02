@@ -1,7 +1,10 @@
 (function () {
   'use strict';
   var storageKey = 'fieldnotes-comment-avatar';
+  var verifiedAvatarKey = 'fieldnotes-comment-verified-avatar';
+  var verifiedAvatarLifetime = 10 * 60 * 1000;
   var caretGuard = '\u200B';
+  var identityFeedbackIndex = 0;
 
   function plainText(value) { return (value || '').replace(/\u200B/g, ''); }
   function isEmoji(node) { return Boolean(node && node.nodeType === 1 && node.tagName === 'IMG' && node.hasAttribute('data-fct-emoji')); }
@@ -13,6 +16,22 @@
       var input = option.querySelector('input[type="radio"]');
       option.classList.toggle('is-selected', Boolean(input && input.checked));
     });
+  }
+
+  function rememberVerifiedAvatar(address, url) {
+    if (address === '@account') return;
+    try {
+      if (url) {
+        window.sessionStorage.setItem(verifiedAvatarKey, JSON.stringify({
+          email: address,
+          url: url,
+          expires: Date.now() + verifiedAvatarLifetime
+        }));
+      } else {
+        var avatar = JSON.parse(window.sessionStorage.getItem(verifiedAvatarKey));
+        if (avatar && avatar.email === address) window.sessionStorage.removeItem(verifiedAvatarKey);
+      }
+    } catch (error) { /* Avatar lookup still works without storage. */ }
   }
 
   function initCommentIdentity(form) {
@@ -28,19 +47,64 @@
     var picker = profile.querySelector('.fct-avatar-picker');
     if (!authorRow || !emailRow || !status || !note || !picker) return;
     var messages = window.fctAvatarConfig && window.fctAvatarConfig.messages || {};
-    var editing = false;
+    var fields = [
+      { input: author, row: authorRow, key: 'fieldnotes-comment-author', missing: messages.authorRequired || '怎么称呼你？', invalid: messages.authorInvalid || '称呼稍长了些，可以写短一点。' },
+      { input: email, row: emailRow, key: 'fieldnotes-comment-email', missing: messages.emailRequired || '留个邮箱，方便回信。', invalid: messages.emailInvalid || '再核对一下邮箱。' }
+    ];
+    var editing = form.dataset.fctEditingProfile === 'true';
     var compact = false;
     var frame = 0;
-    var selected = profile.getAttribute('data-fct-selected') === '1';
-    try {
-      var saved = window.localStorage.getItem(storageKey) || '';
-      if (saved && picker.querySelector('input[value="' + saved.replace(/[^a-z]/g, '') + '"]')) selected = true;
-    } catch (error) { /* Native comment fields still work without storage. */ }
-    function validIdentity() { return Boolean(author.value.trim() && author.validity.valid && email.value.trim() && email.validity.valid); }
+    var validationFrame = 0;
+    function identityMessage(field) {
+      if (!field.input.value.trim()) return field.missing;
+      return field.input.validity.valid ? '' : field.invalid;
+    }
+    function validIdentity() {
+      return fields.every(function (field) { return !identityMessage(field); });
+    }
+    function setFeedback(field, message) {
+      if (field.hint.textContent === message) return;
+      field.hint.textContent = message;
+      if (message) field.input.setAttribute('aria-invalid', 'true');
+      else field.input.removeAttribute('aria-invalid');
+    }
+    function showIdentityFeedback() {
+      var firstInvalid = null;
+      fields.forEach(function (field) {
+        var message = identityMessage(field);
+        setFeedback(field, message);
+        if (message && !firstInvalid) firstInvalid = field.input;
+      });
+      if (!firstInvalid) return false;
+      sync();
+      firstInvalid.focus();
+      return true;
+    }
+    function rememberField(field) {
+      try { window.localStorage.setItem(field.key, field.input.value); }
+      catch (error) { /* Browser storage may be unavailable. */ }
+    }
+    function restoreIdentity(keepAutofill) {
+      fields.forEach(function (field) {
+        var input = field.input;
+        if (keepAutofill && input.value !== input.defaultValue) {
+          rememberField(field);
+          return;
+        }
+        var value;
+        try { value = window.localStorage.getItem(field.key); }
+        catch (error) { return; }
+        if (value === null) return;
+        if (input.maxLength > 0) value = value.slice(0, input.maxLength);
+        if (input.value === value) return;
+        input.value = value;
+        if (!keepAutofill) input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
     function sync() {
       frame = 0;
       var state = profile.getAttribute('data-state');
-      var ready = validIdentity() && (state === 'found' || selected && (state === 'missing' || state === 'fallback'));
+      var ready = validIdentity() && ['found', 'missing', 'unavailable', 'fallback'].indexOf(state) !== -1;
       var focused = document.activeElement === author || document.activeElement === email;
       var folded = ready && !editing && !focused;
       authorRow.hidden = folded;
@@ -51,13 +115,13 @@
       toggle.setAttribute('aria-expanded', folded ? 'false' : 'true');
       if (folded) {
         status.textContent = author.value.trim();
-        note.textContent = state === 'found' ? '已使用邮箱头像' : '已选择头像';
+        note.textContent = messages[state] || '';
       } else if (compact) {
         if (messages[state]) status.textContent = messages[state];
         if (messages[state + 'Note']) note.textContent = messages[state + 'Note'];
       }
       compact = folded;
-      if (folded && picker.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+      if (folded && picker.hidden && picker.contains(document.activeElement)) toggle.focus({ preventScroll: true });
     }
     function schedule() { if (!frame) frame = window.requestAnimationFrame(sync); }
     toggle.addEventListener('click', function () {
@@ -66,42 +130,59 @@
         sync();
         author.focus({ preventScroll: true });
       } else {
-        if (!validIdentity()) {
-          var invalid = !author.value.trim() || !author.validity.valid ? author : email;
-          invalid.focus({ preventScroll: true });
-          invalid.reportValidity();
-          return;
-        }
+        if (showIdentityFeedback()) return;
         editing = false;
         sync();
       }
     });
-    author.addEventListener('input', sync);
-    email.addEventListener('input', sync);
-    form.addEventListener('focusout', schedule);
-    form.addEventListener('focusin', sync);
-    profile.addEventListener('click', function (event) {
-      if (event.target.matches('input[name="fieldnotes_avatar_fallback"]') && !picker.disabled || event.target.closest('.fct-avatar-use-local')) {
-        selected = true;
+    fields.forEach(function (field) {
+      var hint = document.createElement('span');
+      hint.id = 'fct-identity-feedback-' + (++identityFeedbackIndex);
+      hint.className = 'fct-identity-feedback';
+      hint.setAttribute('aria-live', 'polite');
+      hint.setAttribute('aria-atomic', 'true');
+      field.input.setAttribute('aria-describedby', ((field.input.getAttribute('aria-describedby') || '') + ' ' + hint.id).trim());
+      field.row.appendChild(hint);
+      field.hint = hint;
+      function update() {
+        rememberField(field);
+        if (hint.textContent) setFeedback(field, identityMessage(field));
         sync();
       }
+      field.input.addEventListener('input', update);
+      field.input.addEventListener('change', update);
     });
-    profile.addEventListener('change', function (event) {
-      if (event.target.matches('input[name="fieldnotes_avatar_fallback"]') && !picker.disabled) { selected = true; sync(); }
-    });
+    form.addEventListener('focusout', schedule);
+    form.addEventListener('focusin', sync);
     form.addEventListener('invalid', function (event) {
       if (event.target !== author && event.target !== email) return;
-      editing = true;
-      sync();
+      event.preventDefault();
+      if (validationFrame) return;
+      validationFrame = window.requestAnimationFrame(function () {
+        validationFrame = 0;
+        showIdentityFeedback();
+      });
     }, true);
-    form.addEventListener('reset', function () { editing = false; schedule(); });
-    window.addEventListener('pageshow', schedule);
+    form.addEventListener('submit', function (event) {
+      fields.forEach(rememberField);
+      if (showIdentityFeedback()) event.preventDefault();
+    }, true);
+    form.addEventListener('reset', function () {
+      editing = false;
+      fields.forEach(function (field) { setFeedback(field, ''); });
+      schedule();
+    });
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) restoreIdentity(false);
+      schedule();
+    });
     if (typeof MutationObserver !== 'undefined') new MutationObserver(sync).observe(profile, { attributes: true, attributeFilter: ['data-state'] });
+    if (!form.fctRestoredProfile) restoreIdentity(true);
     sync();
   }
 
 
-  function initAvatarProfile(form) {
+  function initAvatarProfile(form, verifiedAvatar) {
     var profile = form.querySelector('.fct-avatar-profile');
     if (!profile || profile.getAttribute('data-fct-avatar-ready') === 'true') return;
     profile.setAttribute('data-fct-avatar-ready', 'true');
@@ -127,39 +208,63 @@
     var lastEmail = null;
     var resolvedEmail = null;
     var originalPreview = preview.getAttribute('data-fct-default') || preview.src;
-    picker.disabled = true;
+    var automaticPreview = originalPreview;
+    var lookupState = 'idle';
+    var matchedURL = '';
+    var pickerOpen = false;
+    var automaticChosen = false;
+    var manualAvatar = avatarOption(profile.getAttribute('data-fct-manual'));
 
     try {
       var remembered = window.localStorage.getItem(storageKey) || '';
-      var rememberedInput = picker.querySelector('input[value="' + remembered.replace(/[^a-z]/g, '') + '"]');
-      if (rememberedInput) rememberedInput.checked = true;
+      if (remembered === 'auto') {
+        manualAvatar = null;
+        automaticChosen = true;
+      }
+      else if (avatarOption(remembered)) manualAvatar = avatarOption(remembered);
     } catch (error) { /* Storage can be disabled. */ }
-    syncAvatarOptions(form);
 
     function currentEmail() { return account ? '@account' : (email ? email.value.trim().toLowerCase() : ''); }
     function validEmail() { return account || Boolean(email && email.value.trim() && email.validity.valid); }
-    function fallbackPreview() {
-      var checked = picker.querySelector('input:checked');
-      if (!checked) return;
-      choice.value = checked.value;
-      preview.src = checked.parentNode.querySelector('img').src;
+    function avatarOption(key) {
+      return typeof key === 'string' && /^[a-z-]+$/.test(key) ? picker.querySelector('input[value="' + key + '"]') : null;
+    }
+    function rememberChoice(key) {
+      try { window.localStorage.setItem(storageKey, key); } catch (error) { /* Storage can be disabled. */ }
+    }
+    function setAutomaticPreview(key) {
+      var option = avatarOption(key);
+      if (option) automaticPreview = option.parentNode.querySelector('img').src;
     }
     function showState(state, url) {
+      lookupState = state;
+      matchedURL = url || '';
+      renderAvatarProfile();
+    }
+    function renderAvatarProfile() {
+      var state = manualAvatar ? 'fallback' : lookupState;
       profile.setAttribute('data-state', state);
       // The live status announces the completed result, not a busy region that
       // swallows its own completion announcement.
       if (messages[state]) status.textContent = messages[state];
       if (messages[state + 'Note']) note.textContent = messages[state + 'Note'];
-      var local = state === 'missing' || state === 'fallback';
-      picker.hidden = !local;
-      picker.disabled = !local;
+      profile.classList.toggle('fct-avatar-choosing', pickerOpen);
+      picker.hidden = !pickerOpen;
+      picker.disabled = !pickerOpen;
       if (retry) retry.hidden = state !== 'unavailable' && state !== 'fallback';
-      if (useLocal) useLocal.hidden = state !== 'unavailable';
-      if (actions) actions.hidden = state !== 'unavailable' && state !== 'fallback';
-      if (override) override.value = state === 'fallback' ? '1' : '0';
-      choice.value = 'gravatar';
-      if (local) fallbackPreview();
-      else preview.src = state === 'found' && url ? url : originalPreview;
+      if (retry) retry.textContent = state === 'fallback' ? messages.avatarReset || '使用自动头像' : messages.avatarRetry || '重新匹配';
+      if (useLocal) {
+        useLocal.hidden = false;
+        useLocal.setAttribute('aria-expanded', String(pickerOpen));
+        useLocal.textContent = pickerOpen ? messages.avatarDone || '完成' : messages.avatarChoose || '选择头像';
+      }
+      if (actions) actions.hidden = false;
+      if (override) override.value = manualAvatar ? '1' : (automaticChosen ? 'auto' : '0');
+      choice.value = manualAvatar ? manualAvatar.value : 'gravatar';
+      picker.querySelectorAll('input[type="radio"]').forEach(function (input) { input.checked = input === manualAvatar; });
+      syncAvatarOptions(form);
+      var url = manualAvatar ? manualAvatar.parentNode.querySelector('img').src : lookupState === 'found' ? matchedURL : automaticPreview;
+      if (url && preview.src !== url) preview.src = url;
     }
     function cancelPending() {
       sequence++;
@@ -192,7 +297,7 @@
       });
     }
     function lookup(refresh) {
-      if (!validEmail()) return;
+      if (manualAvatar || !validEmail()) return;
       cancelPending();
       var request = sequence;
       var address = currentEmail();
@@ -260,6 +365,7 @@
         if (!isCurrent()) return Promise.reject(new Error('obsolete lookup'));
         return send(true).then(function (result) {
           if (!result || !result.success || !result.data) throw new Error('avatar unavailable');
+          setAutomaticPreview(result.data.fallback);
           // An upstream image can prove absence, but cannot prove that a
           // different browser/CDN path loaded. Keep the native rendering path.
           return { status: result.data.status === 'missing' ? 'missing' : 'unavailable', reason: result.data.reason || 'native_image_unavailable' };
@@ -269,6 +375,7 @@
         .then(function (result) {
           if (!isCurrent()) throw new Error('obsolete lookup');
           if (!result || !result.success || !result.data) throw new Error('avatar unavailable');
+          setAutomaticPreview(result.data.fallback);
           if (result.data.status === 'candidate' || result.data.status === 'found') {
             var candidate = nativeURL(result.data.url || '');
             if (!candidate) return confirmAbsence();
@@ -285,6 +392,7 @@
           // Unsuccessful lookups are not automatically repeated on every blur.
           resolvedEmail = address;
           profile.setAttribute('data-fct-avatar-result', result.reason || state);
+          rememberVerifiedAvatar(address, state === 'found' ? result.url : '');
           showState(state, result.url || '');
         })
         .catch(function () {
@@ -295,11 +403,13 @@
         });
     }
     function scheduleLookup(immediate) {
+      if (manualAvatar) { renderAvatarProfile(); return; }
       var address = currentEmail();
       if (address === lastEmail && (address === resolvedEmail || profile.getAttribute('data-state') === 'loading')) return;
       cancelPending();
       lastEmail = address;
       resolvedEmail = null;
+      automaticPreview = originalPreview;
       showState('idle');
       if (validEmail()) debounce = window.setTimeout(function () { lookup(false); }, immediate ? 0 : 600);
     }
@@ -314,32 +424,51 @@
     }
     picker.addEventListener('change', function (event) {
       if (!event.target.matches('input[name="fieldnotes_avatar_fallback"]') || picker.disabled) return;
-      fallbackPreview();
-      syncAvatarOptions(form);
-      try { window.localStorage.setItem(storageKey, event.target.value); } catch (error) { /* Storage can be disabled. */ }
+      manualAvatar = event.target;
+      rememberChoice(manualAvatar.value);
+      cancelPending();
+      pickerOpen = false;
+      renderAvatarProfile();
+      if (useLocal) useLocal.focus();
     });
     preview.addEventListener('error', function () {
-      if (profile.getAttribute('data-state') === 'found') { resolvedEmail = currentEmail(); showState('unavailable'); }
+      if (profile.getAttribute('data-state') === 'found') {
+        rememberVerifiedAvatar(currentEmail(), '');
+        resolvedEmail = currentEmail();
+        showState('unavailable');
+      }
     });
-    if (retry) retry.addEventListener('click', function () { lookup(true); });
+    if (retry) retry.addEventListener('click', function () {
+      if (!manualAvatar) { lookup(true); return; }
+      manualAvatar = null;
+      automaticChosen = true;
+      rememberChoice('auto');
+      lastEmail = null;
+      scheduleLookup(true);
+      if (useLocal) useLocal.focus();
+    });
     if (useLocal) useLocal.addEventListener('click', function () {
-      if (profile.getAttribute('data-state') !== 'unavailable') return;
-      cancelPending();
-      resolvedEmail = currentEmail();
-      showState('fallback');
-      var selected = picker.querySelector('input:checked');
-      if (selected) selected.focus();
+      pickerOpen = !pickerOpen;
+      renderAvatarProfile();
+      if (pickerOpen) {
+        var selected = manualAvatar || picker.querySelector('input');
+        if (selected) selected.focus();
+      }
     });
     form.addEventListener('reset', function () {
       cancelPending();
       window.setTimeout(function () { lastEmail = null; resolvedEmail = null; syncAvatarOptions(form); scheduleLookup(true); }, 0);
     });
     window.addEventListener('pageshow', function () { scheduleLookup(true); });
-    scheduleLookup(true);
+    if (verifiedAvatar && !manualAvatar) {
+      lastEmail = resolvedEmail = currentEmail();
+      showState('found', verifiedAvatar);
+    } else {
+      scheduleLookup(true);
+    }
   }
 
-  // Defer offscreen groups even after the picker opens; recent large SVGs
-  // should not contend with visible faces or the comment editor.
+  // Defer emoji images outside the scrollable picker viewport.
   function loadVisibleEmoji(panel) {
     var images = panel.querySelectorAll('img[data-fct-lazy-src]');
     if (!images.length || panel.fctEmojiImageObserver) return;
@@ -369,28 +498,41 @@
     var panel = document.getElementById(toggle.getAttribute('aria-controls'));
     toggle.setAttribute('aria-expanded', 'false');
     if (panel) panel.hidden = true;
+    if (openPickers.delete(toggle) && !openPickers.size) stopPickerTracking();
   }
 
   function positionPicker(toggle) {
     var panel = document.getElementById(toggle.getAttribute('aria-controls'));
-    if (!panel || panel.hidden) return;
+    if (!panel || panel.hidden) return false;
     var viewport = window.visualViewport;
     var topEdge = viewport ? viewport.offsetTop : 0;
     var leftEdge = viewport ? viewport.offsetLeft : 0;
     var width = viewport ? viewport.width : window.innerWidth;
     var height = viewport ? viewport.height : window.innerHeight;
+    var bottomEdge = topEdge + height;
+    var rightEdge = leftEdge + width;
+    var anchor = toggle.getBoundingClientRect();
+    if (!anchor.width || !anchor.height || width <= 32 ||
+        anchor.bottom <= topEdge || anchor.top >= bottomEdge ||
+        anchor.right <= leftEdge || anchor.left >= rightEdge) return false;
+
+    var inset = 16;
+    var gap = 10;
+    var spaceAbove = anchor.top - topEdge - inset - gap;
+    var spaceBelow = bottomEdge - anchor.bottom - inset - gap;
+    var available = Math.max(spaceAbove, spaceBelow);
+    if (available < 64) return false;
     panel.style.position = 'fixed';
     panel.style.bottom = 'auto';
-    panel.style.maxWidth = Math.max(160, width - 32) + 'px';
-    panel.style.maxHeight = Math.max(64, Math.min(280, height - 32)) + 'px';
+    panel.style.maxWidth = (width - 2 * inset) + 'px';
+    panel.style.maxHeight = Math.floor(Math.min(280, available)) + 'px';
     panel.style.zIndex = '100';
-    var anchor = toggle.getBoundingClientRect();
-    var left = Math.max(leftEdge + 16, Math.min(anchor.left, leftEdge + width - panel.offsetWidth - 16));
-    var top = anchor.top - panel.offsetHeight - 10;
-    if (top < topEdge + 16) top = anchor.bottom + 10;
-    top = Math.max(topEdge + 16, Math.min(top, topEdge + height - panel.offsetHeight - 16));
+    var left = Math.max(leftEdge + inset, Math.min(anchor.left, rightEdge - panel.offsetWidth - inset));
+    var panelHeight = panel.offsetHeight;
+    var top = panelHeight <= spaceAbove ? anchor.top - panelHeight - gap : anchor.bottom + gap;
     panel.style.left = Math.round(left) + 'px';
     panel.style.top = Math.round(top) + 'px';
+    return true;
   }
 
   function createEmojiImage(slug, item) {
@@ -406,20 +548,60 @@
     return image;
   }
 
-  function valueFragment(value, emojiMap) {
+  function codeInput(node) {
+    return node && node.nodeType === 1 && node.classList.contains('fct-code-input') ? node : null;
+  }
+
+  function createCodeBlock(value, language) {
+    var block = document.createElement('div');
+    block.className = 'fct-editor-code';
+    block.contentEditable = 'false';
+    block.dataset.language = /^[\w+.-]{1,32}$/.test(language) ? language.toLowerCase() : '';
+    var input = document.createElement('textarea');
+    input.className = 'fct-code-input';
+    input.setAttribute('aria-label', '评论代码');
+    input.placeholder = '输入或粘贴代码…';
+    input.setAttribute('autocapitalize', 'off');
+    input.setAttribute('autocorrect', 'off');
+    input.spellcheck = false;
+    input.wrap = 'off';
+    input.rows = 3;
+    input.defaultValue = value;
+    input.value = value;
+    block.appendChild(input);
+    return block;
+  }
+
+  function serializeCode(input, language) {
+    var value = plainText(input.value).replace(/\r\n?/g, '\n');
+    if (!value.trim()) return '';
+    var runs = value.match(/\x60{3,}/g) || [];
+    var length = runs.reduce(function (size, run) { return Math.max(size, run.length + 1); }, 3);
+    var fence = String.fromCharCode(96).repeat(length);
+    return fence + language + '\n' + value + '\n' + fence;
+  }
+
+  function valueFragment(value, emojiMap, forClipboard) {
     var fragment = document.createDocumentFragment();
-    var pattern = /\[\[fct_emoji:([a-z0-9-]+)\]\]/g;
+    var pattern = /^[ \t]{0,3}(\x60{3,})[ \t]*([\w+.-]{0,32})[ \t]*\n([\s\S]*?)\n[ \t]{0,3}\1\x60*[ \t]*$|\[\[fct_emoji:([a-z0-9-]+)\]\]/gm;
     var cursor = 0;
     var match;
     value = plainText(value).replace(/\r\n?/g, '\n');
     while ((match = pattern.exec(value)) !== null) {
-      if (match.index > cursor) fragment.appendChild(document.createTextNode(value.slice(cursor, match.index)));
-      var item = emojiMap[match[1]];
-      if (item) {
-        fragment.appendChild(createEmojiImage(match[1], item));
+      var editableCode = Boolean(match[1] && !forClipboard);
+      var text = value.slice(cursor, match.index);
+      // Block serialization supplies the newline on each side.
+      if (editableCode) text = text.replace(/\n$/, '');
+      if (text) fragment.appendChild(document.createTextNode(text));
+      var item = emojiMap[match[4]];
+      if (editableCode) {
+        fragment.appendChild(createCodeBlock(match[3], match[2]));
+      } else if (item) {
+        fragment.appendChild(createEmojiImage(match[4], item));
         fragment.appendChild(document.createTextNode(caretGuard));
       } else fragment.appendChild(document.createTextNode(match[0]));
       cursor = pattern.lastIndex;
+      if (editableCode && value.charAt(cursor) === '\n') cursor++;
     }
     if (cursor < value.length) fragment.appendChild(document.createTextNode(value.slice(cursor)));
     return fragment;
@@ -430,14 +612,20 @@
     if (node.nodeType !== 1 && node.nodeType !== 11) return '';
     if (isEmoji(node)) return markerFor(node.getAttribute('data-fct-emoji'));
     if (node.tagName === 'BR') return '\n';
+    if (isBlock(node) && node.classList.contains('fct-editor-code')) {
+      var input = codeInput(node.firstElementChild);
+      return input ? serializeCode(input, node.dataset.language || '') : '';
+    }
     var children = Array.prototype.slice.call(node.childNodes);
     if (isBlock(node) && children.length === 1 && children[0].nodeName === 'BR') return '';
     var chunks = [];
     var inline = '';
     children.forEach(function (child) {
       if (isBlock(child)) {
+        var chunk = serializeNode(child);
+        if (!chunk && child.classList.contains('fct-editor-code')) return;
         if (inline !== '') { chunks.push(inline); inline = ''; }
-        chunks.push(serializeNode(child));
+        chunks.push(chunk);
       } else inline += serializeNode(child);
     });
     if (inline !== '' || !chunks.length) chunks.push(inline);
@@ -457,7 +645,7 @@
     var value = serializeNode(editor);
     var changed = source.value !== value;
     source.value = value;
-    editor.classList.toggle('is-empty', value === '');
+    editor.classList.toggle('is-empty', value === '' && !editor.querySelector('.fct-editor-code'));
     if (value.trim()) editor.setAttribute('aria-invalid', 'false');
     if (changed) source.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -496,14 +684,17 @@
     setSelection(range);
   }
 
-  // Initial restoration has a flat sequence of text and catalogue images.
+  // On restoration, text and widgets are direct children of the editor.
   function pointAtValueOffset(editor, offset) {
     var logical = 0;
     var children = Array.prototype.slice.call(editor.childNodes);
     for (var i = 0; i < children.length; i++) {
       var node = children[i];
-      var size = isEmoji(node) ? markerFor(node.getAttribute('data-fct-emoji')).length : plainText(node.nodeValue).length;
+      var widget = isBlock(node) && node.classList.contains('fct-editor-code');
+      if (widget && i > 0) logical++;
+      var size = serializeNode(node).length;
       if (offset <= logical + size) {
+        if (widget) return { node: editor, offset: offset <= logical ? i : i + 1 };
         if (isEmoji(node)) {
           if (offset <= logical) return { node: editor, offset: i };
           var after = node.nextSibling;
@@ -523,6 +714,7 @@
         }
       }
       logical += size;
+      if (widget && i < children.length - 1) logical++;
     }
     return { node: editor, offset: children.length };
   }
@@ -544,11 +736,11 @@
     if (state.composing || !fragment.childNodes.length) return false;
     var range = rangeAtCaret(editor, state);
     // Select an empty browser scaffold instead of appending after its <br>.
-    if (serializeNode(editor) === '') range.selectNodeContents(editor);
+    if (serializeNode(editor) === '' && !editor.querySelector('.fct-editor-code')) range.selectNodeContents(editor);
     focusRange(editor, range);
     var wrapper = document.createElement('div');
     wrapper.appendChild(fragment.cloneNode(true));
-    if (!nativeEdit(editor, state, 'insertHTML', wrapper.innerHTML)) {
+    if (fragment.querySelector('.fct-editor-code') || !nativeEdit(editor, state, 'insertHTML', wrapper.innerHTML)) {
       range.deleteContents();
       var last = fragment.lastChild;
       range.insertNode(fragment);
@@ -565,6 +757,72 @@
   function insertEmoji(editor, source, state, slug, emojiMap) {
     if (!emojiMap[slug]) return false;
     return insertFragment(editor, source, state, valueFragment(markerFor(slug), emojiMap));
+  }
+
+  function detectCode(value, patterns) {
+    var code = value.trim();
+    if (!code || code.length > 65535) return '';
+    if (code[0] === '{' || code[0] === '[') {
+      try { JSON.parse(code); return 'JSON'; } catch (error) { /* Check other signatures. */ }
+    }
+    return Object.keys(patterns).find(function (language) { return patterns[language].test(code); }) || '';
+  }
+
+  function selectionForCode(editor, state) {
+    var range = rangeAtCaret(editor, state);
+    var before = document.createRange();
+    before.selectNodeContents(editor);
+    before.setEnd(range.startContainer, range.startOffset);
+    var after = document.createRange();
+    after.selectNodeContents(editor);
+    after.setStart(range.endContainer, range.endOffset);
+    return { range: range, before: serializeNode(before.cloneContents()), after: serializeNode(after.cloneContents()) };
+  }
+
+  function insideCodeFence(value) {
+    var width = 0;
+    value.split('\n').forEach(function (line) {
+      var mark = line.match(/^[ \t]{0,3}(\x60{3,})[ \t]*([\w+.-]*)[ \t]*$/);
+      if (!mark) return;
+      if (!width) width = mark[1].length;
+      else if (mark[1].length >= width && !mark[2]) width = 0;
+    });
+    return width > 0;
+  }
+
+  function proseLine() {
+    var line = document.createElement('div');
+    line.appendChild(document.createElement('br'));
+    return line;
+  }
+
+  function insertCodeBlock(editor, source, state, selection, value, language) {
+    var block = createCodeBlock(value, language);
+    var fragment = document.createDocumentFragment();
+    fragment.appendChild(block);
+    if (!selection.after) fragment.appendChild(proseLine());
+    if (!insertFragment(editor, source, state, fragment)) return;
+    var input = block.firstElementChild;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.scrollIntoView({ block: 'nearest' });
+  }
+
+  function leaveCodeInput(editor, source, state, input, discard) {
+    var block = input.parentElement;
+    var next = block.nextSibling;
+    while (next && next.nodeType === 3 && !next.nodeValue.length) next = next.nextSibling;
+    if (!next || (isBlock(next) && next.classList.contains('fct-editor-code'))) {
+      next = proseLine();
+      block.after(next);
+    }
+    if (discard) block.remove();
+    var range = document.createRange();
+    range.setStart(next, 0);
+    range.collapse(true);
+    focusRange(editor, range);
+    saveSelection(editor, state);
+    syncSource(editor, source);
   }
 
   function nextInLine(node, backward, editor) {
@@ -653,15 +911,21 @@
   function deferAvatarProfile(form) {
     var started = false;
     var observer;
+    var profile = form.querySelector('.fct-avatar-profile');
+    var email = form.querySelector('input[name="email"]');
+    var restored = form.fctRestoredProfile;
+    var verifiedAvatar = restored && email && restored.email === email.value.trim().toLowerCase() ? restored.url : '';
+    delete form.fctRestoredProfile;
+    if (restored && !verifiedAvatar) profile.dataset.state = 'idle';
     function start() {
       if (started) return;
       started = true;
       if (observer) observer.disconnect();
       form.removeEventListener('focusin', start);
-      try { initAvatarProfile(form); } catch (error) { form.dataset.fctAvatarState = 'unavailable'; }
+      try { initAvatarProfile(form, verifiedAvatar); } catch (error) { form.dataset.fctAvatarState = 'unavailable'; }
     }
     form.addEventListener('focusin', start);
-    if (typeof IntersectionObserver === 'undefined') { start(); return; }
+    if (verifiedAvatar || typeof IntersectionObserver === 'undefined') { start(); return; }
     observer = new IntersectionObserver(function (entries) {
       if (entries.some(function (entry) { return entry.isIntersecting; })) start();
     }, { rootMargin: '400px 0px' });
@@ -719,20 +983,38 @@
     var emojiMap = Object.create(null);
     var config = window.fctAvatarConfig || {};
     var groups = config.emojiGroups || {};
-    Object.keys(groups).forEach(function (group) {
-      Object.keys(groups[group]).forEach(function (slug) {
-        var emoji = groups[group][slug];
+    var codePatterns = Object.create(null);
+    var codeButton = form.querySelector('.fct-code-button');
+    Object.keys(config.codePatterns || {}).forEach(function (language) {
+      codePatterns[language] = new RegExp(config.codePatterns[language], 'i');
+    });
+    function registerEmojiGroup(group) {
+      Object.keys(group).forEach(function (slug) {
+        var emoji = group[slug];
         if (/^[a-z0-9-]+$/.test(slug) && Array.isArray(emoji) && /^[a-z0-9-]+\.svg$/.test(emoji[1])) {
           emojiMap[slug] = { src: config.emojiBaseUrl + emoji[1], label: emoji[0] };
         }
       });
-    });
+    }
+    registerEmojiGroup(config.legacyEmoji || {});
+    Object.keys(groups).forEach(function (label) { registerEmojiGroup(groups[label]); });
     // Also accept cached server-rendered pickers during an asset upgrade.
     form.querySelectorAll('.fct-emoji').forEach(function (button) {
       var slug = button.getAttribute('data-fct-emoji');
       if (slug) emojiMap[slug] = { src: button.getAttribute('data-fct-src'), label: button.getAttribute('aria-label') };
     });
     var state = { range: null, composing: false, inCommand: false };
+    var feedback = document.createElement('p');
+    feedback.className = 'fct-comment-feedback';
+    feedback.setAttribute('role', 'status');
+    editor.closest('.fct-composer-shell').after(feedback);
+    function setCommentFeedback(message) {
+      feedback.textContent = message;
+      editor.setAttribute('aria-invalid', String(Boolean(message)));
+    }
+    source.addEventListener('input', function () {
+      if (source.value.trim() && feedback.textContent) setCommentFeedback('');
+    });
     restoreSavedValue(editor, source, emojiMap);
     editor.hidden = false;
     editor.setAttribute('contenteditable', 'true');
@@ -751,19 +1033,64 @@
     source.removeAttribute('aria-required');
     source.setAttribute('aria-hidden', 'true');
     source.setAttribute('tabindex', '-1');
+    // WordPress still focuses the native textarea when moving the reply form.
+    source.addEventListener('focus', function () { editor.focus(); });
     editor.setAttribute('aria-invalid', 'false');
     syncSource(editor, source);
 
     function remember() { saveSelection(editor, state); }
     function setComposing(value) {
       state.composing = value;
-      form.querySelectorAll('.fct-emoji-toggle,.fct-emoji').forEach(function (button) { button.disabled = value; });
+      form.querySelectorAll('.fct-emoji-toggle,.fct-emoji,.fct-code-button').forEach(function (button) { button.disabled = value; });
     }
+    function insertPastedText(text) {
+      if (!text) return;
+      var value = plainText(text).replace(/\r\n?/g, '\n');
+      var selection = selectionForCode(editor, state);
+      if (insideCodeFence(selection.before)) {
+        var fragment = document.createDocumentFragment();
+        fragment.appendChild(document.createTextNode(value));
+        insertFragment(editor, source, state, fragment);
+        return;
+      }
+      var language = detectCode(value, codePatterns);
+      if (language) insertCodeBlock(editor, source, state, selection, value, language);
+      else insertFragment(editor, source, state, valueFragment(value, emojiMap));
+    }
+    if (codeButton) {
+      var pressedCodeInput = null;
+      codeButton.setAttribute('aria-pressed', 'false');
+      codeButton.addEventListener('pointerdown', function () {
+        pressedCodeInput = codeInput(document.activeElement);
+      });
+      codeButton.addEventListener('mousedown', function (event) { remember(); event.preventDefault(); });
+      codeButton.addEventListener('click', function (event) {
+        var activeCode = codeInput(document.activeElement) || (event.detail ? pressedCodeInput : null);
+        pressedCodeInput = null;
+        if (state.composing) return;
+        form.querySelectorAll('.fct-emoji-toggle[aria-expanded="true"]').forEach(closePicker);
+        if (activeCode && editor.contains(activeCode)) {
+          leaveCodeInput(editor, source, state, activeCode, !activeCode.value.trim());
+          return;
+        }
+        var selection = selectionForCode(editor, state);
+        if (insideCodeFence(selection.before)) { focusRange(editor, selection.range); return; }
+        var value = serializeNode(selection.range.cloneContents());
+        if (/^[ \t]*\x60{3,}/.test(value)) { focusRange(editor, selection.range); return; }
+        insertCodeBlock(editor, source, state, selection, value, detectCode(value, codePatterns));
+      });
+    }
+    editor.addEventListener('focusin', function (event) {
+      if (codeButton) codeButton.setAttribute('aria-pressed', String(Boolean(codeInput(event.target))));
+    });
+    editor.addEventListener('focusout', function (event) {
+      if (codeButton && codeInput(event.target)) codeButton.setAttribute('aria-pressed', 'false');
+    });
     document.addEventListener('selectionchange', remember);
     ['mouseup', 'pointerup', 'focus'].forEach(function (name) { editor.addEventListener(name, remember); });
     editor.addEventListener('touchend', function () { remember(); window.requestAnimationFrame(remember); }, { passive: true });
     editor.addEventListener('input', function () { remember(); syncSource(editor, source); });
-    editor.addEventListener('keyup', function () { remember(); if (!state.composing) syncSource(editor, source); });
+    editor.addEventListener('keyup', remember);
     editor.addEventListener('compositionstart', function () { setComposing(true); });
     editor.addEventListener('compositionend', function () {
       setComposing(false);
@@ -777,49 +1104,60 @@
     });
     editor.addEventListener('keydown', function (event) {
       if (event.isComposing || state.composing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey) return;
+      var input = codeInput(event.target);
+      if (input) {
+        if (event.key === 'Escape' || (!input.value && (event.key === 'Backspace' || event.key === 'Delete'))) {
+          event.preventDefault();
+          leaveCodeInput(editor, source, state, input, !input.value.trim());
+        }
+        return;
+      }
       if (!event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && moveAcrossEmoji(editor, state, event.key === 'ArrowLeft')) { event.preventDefault(); return; }
       if ((event.key === 'Backspace' || event.key === 'Delete') && deleteAdjacentEmoji(editor, source, state, event.key === 'Backspace')) event.preventDefault();
     });
     editor.addEventListener('beforeinput', function (event) {
-      if (!event.cancelable || event.isComposing || state.composing || state.inCommand) return;
+      if (codeInput(event.target) || !event.cancelable || event.isComposing || state.composing || state.inCommand) return;
       if ((event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward') && deleteAdjacentEmoji(editor, source, state, event.inputType === 'deleteContentBackward')) event.preventDefault();
     });
     editor.addEventListener('paste', function (event) {
-      if (!event.clipboardData || state.composing) return;
+      if (codeInput(event.target) || !event.clipboardData || state.composing) return;
       event.preventDefault();
-      var text = event.clipboardData.getData('text/plain');
-      if (text) insertFragment(editor, source, state, valueFragment(text, emojiMap));
+      insertPastedText(event.clipboardData.getData('text/plain'));
     });
     editor.addEventListener('drop', function (event) {
+      if (codeInput(event.target)) return;
       event.preventDefault();
       if (state.composing) return;
-      var text = event.dataTransfer ? event.dataTransfer.getData('text/plain') : '';
-      if (text) insertFragment(editor, source, state, valueFragment(text, emojiMap));
+      if (event.dataTransfer) insertPastedText(event.dataTransfer.getData('text/plain'));
     });
     ['copy', 'cut'].forEach(function (type) {
       editor.addEventListener(type, function (event) {
-        if (!event.clipboardData || state.composing) return;
+        if (codeInput(event.target) || !event.clipboardData || state.composing) return;
         var range = currentRange(editor);
         if (!range || range.collapsed) return;
         var value = serializeNode(range.cloneContents());
         event.preventDefault();
         event.clipboardData.setData('text/plain', value);
         var wrapper = document.createElement('div');
-        wrapper.appendChild(valueFragment(value, emojiMap));
+        wrapper.appendChild(valueFragment(value, emojiMap, true));
         event.clipboardData.setData('text/html', wrapper.innerHTML);
         if (type === 'cut') deleteSelection(editor, source, state, range);
       });
     });
     form.addEventListener('submit', function (event) {
+      if (event.defaultPrevented) return;
       syncSource(editor, source);
-      if (state.composing || !source.value.trim()) {
+      var emptyCode = /^\s*(\x60{3,})[ \t]*\n\s*\n[ \t]*\1\s*$/.test(source.value);
+      if (state.composing || !source.value.trim() || emptyCode) {
         event.preventDefault();
-        if (!state.composing) editor.setAttribute('aria-invalid', 'true');
-        editor.focus();
+        if (!state.composing) setCommentFeedback((config.messages || {}).commentRequired || '写下一句，再送出。');
+        var input = editor.querySelector('.fct-code-input');
+        if (input) input.focus();
+        else editor.focus();
       }
     });
     form.addEventListener('reset', function () {
-      window.setTimeout(function () { state.range = null; restoreSavedValue(editor, source, emojiMap); syncSource(editor, source); editor.setAttribute('aria-invalid', 'false'); }, 0);
+      window.setTimeout(function () { state.range = null; restoreSavedValue(editor, source, emojiMap); syncSource(editor, source); setCommentFeedback(''); }, 0);
     });
     window.addEventListener('pageshow', function () {
       if (source.value !== serializeNode(editor)) { state.range = null; restoreSavedValue(editor, source, emojiMap); syncSource(editor, source); }
@@ -832,10 +1170,22 @@
       toggle.addEventListener('mousedown', function (event) { remember(); event.preventDefault(); });
       toggle.addEventListener('click', function () {
         if (state.composing) return;
+        var activeCode = codeInput(document.activeElement);
+        if (activeCode && editor.contains(activeCode)) leaveCodeInput(editor, source, state, activeCode, false);
         var panel = document.getElementById(toggle.getAttribute('aria-controls'));
         var open = toggle.getAttribute('aria-expanded') === 'true';
         form.querySelectorAll('.fct-emoji-toggle').forEach(closePicker);
-        if (!open && panel) { fillEmojiPicker(panel, groups, emojiMap); panel.hidden = false; toggle.setAttribute('aria-expanded', 'true'); positionPicker(toggle); loadVisibleEmoji(panel); }
+        if (!open && panel) {
+          fillEmojiPicker(panel, groups, emojiMap);
+          panel.hidden = false;
+          toggle.setAttribute('aria-expanded', 'true');
+          if (!positionPicker(toggle)) {
+            closePicker(toggle);
+            return;
+          }
+          loadVisibleEmoji(panel);
+          trackPicker(toggle);
+        }
       });
     });
     // Delegation covers both legacy markup and the lazily built controls.
@@ -862,12 +1212,43 @@
   }
 
   var frame = null;
+  var openPickers = new Set();
   function repositionPickers() {
-    if (frame !== null) return;
+    if (frame !== null || !openPickers.size) return;
     frame = window.requestAnimationFrame(function () {
-      document.querySelectorAll('.fct-emoji-toggle[aria-expanded="true"]').forEach(positionPicker);
       frame = null;
+      openPickers.forEach(function (toggle) {
+        if (!toggle.isConnected || !positionPicker(toggle)) closePicker(toggle);
+      });
     });
+  }
+
+  function trackPicker(toggle) {
+    openPickers.add(toggle);
+    if (openPickers.size !== 1) return;
+    window.addEventListener('pagehide', closeOpenPickers);
+    window.addEventListener('resize', repositionPickers, { passive: true });
+    document.addEventListener('scroll', repositionPickers, { passive: true, capture: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', repositionPickers, { passive: true });
+      window.visualViewport.addEventListener('scroll', repositionPickers, { passive: true });
+    }
+  }
+
+  function stopPickerTracking() {
+    window.removeEventListener('pagehide', closeOpenPickers);
+    window.removeEventListener('resize', repositionPickers);
+    document.removeEventListener('scroll', repositionPickers, true);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', repositionPickers);
+      window.visualViewport.removeEventListener('scroll', repositionPickers);
+    }
+    if (frame !== null) window.cancelAnimationFrame(frame);
+    frame = null;
+  }
+
+  function closeOpenPickers() {
+    openPickers.forEach(closePicker);
   }
 
   var booted = false;
@@ -894,23 +1275,51 @@
       var submit = form.querySelector('.form-submit');
       if (form.classList.contains('fct-image-emoji-active') && toolbar && submit) toolbar.appendChild(submit);
       // Text editing and submission are ready immediately; avatar work is deferred.
-      deferAvatarProfile(form);
       try { initCommentIdentity(form); } catch (error) { form.classList.remove('fct-identity-compact'); form.querySelectorAll('.comment-form-author,.comment-form-email').forEach(function (row) { row.hidden = false; }); }
+      deferAvatarProfile(form);
     });
     document.addEventListener('click', function (event) {
-      if (event.target.closest('.fct-comment-tools')) return;
-      document.querySelectorAll('.fct-emoji-toggle[aria-expanded="true"]').forEach(closePicker);
+      if (openPickers.size && !event.target.closest('.fct-comment-tools')) closeOpenPickers();
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') document.querySelectorAll('.fct-emoji-toggle[aria-expanded="true"]').forEach(closePicker);
+      if (event.key === 'Escape') closeOpenPickers();
     });
-    window.addEventListener('resize', repositionPickers, { passive: true });
-    document.addEventListener('scroll', repositionPickers, { passive: true, capture: true });
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', repositionPickers, { passive: true });
-      window.visualViewport.addEventListener('scroll', repositionPickers, { passive: true });
-    }
   }
+  var codeCopyTimers = new WeakMap();
+  document.documentElement.classList.add('fct-code-copy-ready');
+  document.addEventListener('click', async function (event) {
+    if (!(event.target instanceof Element)) return;
+    var button = event.target.closest('button.fct-code-copy');
+    if (!button) return;
+    var panel = button.closest('.fct-comment-code');
+    var code = panel && panel.querySelector('pre > code');
+    if (!code) return;
+    var toolbar = button.parentElement;
+    var status = toolbar.querySelector('.fct-code-status');
+    var copied = false;
+
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copied = true;
+    } catch (error) {
+      // Keep the code selected for manual copying if both clipboard paths are blocked.
+      var range = document.createRange();
+      range.selectNodeContents(code);
+      setSelection(range);
+      try { copied = document.execCommand('copy'); } catch (unavailable) { /* Clipboard access was denied. */ }
+      if (copied) window.getSelection().removeAllRanges();
+    }
+
+    toolbar.dataset.copyState = copied ? 'copied' : 'manual';
+    status.textContent = copied ? '已复制' : '已选中，可手动复制';
+    window.clearTimeout(codeCopyTimers.get(button));
+    codeCopyTimers.set(button, window.setTimeout(function () {
+      delete toolbar.dataset.copyState;
+      status.textContent = '';
+      codeCopyTimers.delete(button);
+    }, 2200));
+  });
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialise, { once: true });
   else initialise();
 }());
@@ -1048,13 +1457,6 @@
     var board = document.querySelector('.fn-market-board');
     if (!board || board.dataset.fctFoldReady) return;
     board.dataset.fctFoldReady = '1';
-    var url = new URL(window.location.href), changed = false;
-    Array.from(url.searchParams.keys()).forEach(function (key) {
-      if (key === 'reply_page' || key.indexOf('reply_page[') === 0) {
-        url.searchParams.delete(key); changed = true;
-      }
-    });
-    if (changed) window.history.replaceState(window.history.state, '', url.href);
     function revealReplyTarget() {
       var id = window.location.hash.slice(1);
       if (!/^comment-\d+$/.test(id)) return;

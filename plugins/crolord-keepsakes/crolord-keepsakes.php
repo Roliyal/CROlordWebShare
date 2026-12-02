@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Keepsakes
  * Description: 收藏日常，选择长久相伴之物。
- * Version: 1.3.2
+ * Version: 1.3.5
  * Author: issac
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -11,21 +11,12 @@
  * Update URI: https://github.com/Roliyal/CROlordWebShare
  */
 if (!defined('ABSPATH')) exit;
-define('CROLORD_KEEPSAKES_VERSION', '1.3.2');
+define('CROLORD_KEEPSAKES_VERSION', '1.3.5');
 
 require_once __DIR__.'/includes/product-links.php';
 require_once __DIR__.'/includes/presentation.php';
 require_once __DIR__.'/includes/access.php';
 
-function crks_settings() {
-    $saved = get_option('crolord_keepsakes_settings', array());
-    return is_array($saved) ? $saved : array();
-}
-function crks_settings_sanitize($input) { return crks_settings(); }
-function crks_settings_register() {
-    register_setting('crolord_keepsakes', 'crolord_keepsakes_settings', array('type' => 'array', 'sanitize_callback' => 'crks_settings_sanitize', 'show_in_rest' => false));
-}
-add_action('admin_init', 'crks_settings_register');
 function crks_admin_menu() { add_options_page('Keepsakes', 'Keepsakes', 'manage_options', 'crolord-keepsakes', 'crks_admin_page'); }
 add_action('admin_menu', 'crks_admin_menu');
 function crks_admin_page() { if(!current_user_can('manage_options'))return;include __DIR__.'/includes/settings-view.php'; }
@@ -81,16 +72,15 @@ function crks_products($ids) {
         $url=crks_jd_product_link($raw);
         $sku=$url?crks_jd_sku_from_url($url):($raw===''?crks_jd_sku((string)get_post_meta($id,'_fieldnotes_jd_sku',true)):'');
         if(!$url&&$sku)$url=crks_jd_item_url($sku);
-        $out[(string) $id] = array('id' => (string) $id, 'title' => get_the_title($p), 'sku' => $sku, 'url' => $url);
+        $out[(string) $id] = array('id' => (string) $id, 'title' => html_entity_decode(get_the_title($p), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'sku' => $sku, 'url' => $url);
     }
     return array_values($out);
 }
-function crks_provider($operation,$payload,$visitor) { return new WP_Error('crks_browser_cart','请使用清单中的京东加购入口，并在京东核对本人购物车。'); }
-function crks_catalog_data($products,$visitor,$refresh=false) {
+function crks_catalog_data($products, $refresh = false) {
     $out=array('authorized'=>false,'cart_enabled'=>false,'authorize_url'=>'','products'=>array());
     foreach($products as $p){
         $p['variants']=array();$p['supports_cart']=false;$p['source']='';$p['fetched_at']=0;
-        $value=$p['sku']?crks_catalog_lookup($p,$refresh):new WP_Error('crks_not_jd','请先为这件物品填写京东商品链接。');
+        $value = $p['sku'] ? crks_public_catalog($p, $refresh, true) : new WP_Error('crks_not_jd', '请先为这件物品填写京东商品链接。');
         if(is_wp_error($value)){$p['catalog_status']=$value->get_error_code();$p['message']=$value->get_error_message();}
         else{$p['variants']=$value['variants'];$p['source']=$value['source'];$p['source_url']=$value['source_url'];$p['fetched_at']=$value['fetched_at'];$p['product_title']=$value['product_title']??'';$p['catalog_status']='ready';$p['message']='规格来自京东公开商品资料，以京东页面为准。';}
         $out['products'][]=$p;
@@ -106,7 +96,7 @@ function crks_catalog($request) {
     if (!crks_limit($s['visitor'], 'catalog', 30)) return crks_response(array('message' => '稍等片刻，再读取规格。'), 429);
     $products = crks_products($request->get_param('ids'));
     if (is_wp_error($products)) return crks_response(array('message' => $products->get_error_message()), 400);
-    $result=crks_catalog_data($products,$s['visitor'],$request->get_param('refresh')===true);unset($result['_buyer_binding']);return crks_response($result);
+    return crks_response(crks_catalog_data($products, $request->get_param('refresh') === true));
 }
 function crks_cart($request) { return crks_response(array('message'=>'本站不代登录或写入京东购物车。请使用清单中的京东加购入口，结果由京东页面确认。'),410); }
 function crks_routes() {

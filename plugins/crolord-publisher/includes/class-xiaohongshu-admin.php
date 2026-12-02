@@ -17,12 +17,11 @@ final class Crolord_Publisher_XHS_Admin {
         try { Crolord_Publisher_XHS::cookie($c); $readable = true; } catch (Throwable $e) { $guidance = $e->getMessage(); }
         $connected = $readable && $c['verified'] && $c['uid'] && (int) $c['protocol'] === Crolord_Publisher_XHS::PROTOCOL;
         $session = Crolord_Publisher_XHS_Session::info($c); $enabled = $connected && $c['enabled'];
-        if ($connected) { $guidance = $session['waiting'] ? $session['message'] : ($enabled ? '分享新的记录。' : '连接已就绪。'); }
-        elseif ($readable) { $guidance = '已有会话尚未核验本人账号，请先检查账号连接。'; }
+        if ($connected && $session['waiting']) { $guidance = $session['message']; }
+        elseif ($readable && !$connected) { $guidance = '已有会话尚未核验本人账号，请先检查账号连接。'; }
         $trace = Crolord_Publisher_XHS_HTTP::diagnostics()['发表笔记'] ?? array();
         $blocked = in_array((int) ($trace['http'] ?? 0), array(461, 471), true);
         $publication = array('blocked' => $blocked, 'message' => $blocked ? '最近一次发表等待平台验证（HTTP ' . (int) $trace['http'] . '）。请在 Publisher 打开对应任务。' : '');
-        if ($blocked && !$session['waiting']) { $guidance = '账号已连接，最近一次发表尚未通过。'; }
         return array('connected' => (bool) $connected, 'enabled' => (bool) $enabled, 'uid' => $c['uid'], 'name' => $c['name'], 'state' => $connected ? ($enabled ? 'enabled' : 'paused') : ($has_session ? ($readable ? 'unverified' : 'unreadable') : 'missing'), 'state_label' => $enabled ? ($session['waiting'] ? '自动同步已启用 · ' . $session['label'] : '自动同步已启用') : '自动同步未启用', 'session' => $session, 'publication' => $publication, 'guidance' => $guidance, 'can_check' => $readable, 'can_inspect' => (bool) $connected, 'can_enable' => (bool) $connected && !$session['waiting'], 'can_pause' => (bool) $c['enabled'], 'can_disconnect' => (bool) ($has_session || $c['uid']), 'message' => $message);
     }
     private static function stamp($c) {
@@ -149,15 +148,16 @@ final class Crolord_Publisher_XHS_Admin {
         $c = Crolord_Publisher_XHS::config(); $info = self::status();
         $label = $info['connected'] ? $info['name'] . ' · UID ' . $info['uid'] : ($info['state'] === 'unreadable' ? '已保存会话需要更新' : ($info['state'] === 'unverified' ? '会话尚未完成账号核验' : '尚未连接小红书'));
         $flags = array_intersect_key($info, array_flip(array('connected', 'enabled', 'state', 'can_check', 'can_inspect', 'can_enable', 'can_pause', 'can_disconnect')));
-        echo '<section class="cp-xhs" data-connection="' . esc_attr(wp_json_encode($flags)) . '"><h2>小红书</h2><p>图文与视频</p>';
-        echo '<p class="cp-xhs-account"><strong>' . esc_html($label) . '</strong></p><p class="cp-xhs-state">' . esc_html($info['state_label']) . '</p><p class="cp-xhs-guidance">' . esc_html($info['guidance']) . '</p>';
-        echo '<p class="cp-xhs-publication" role="status"' . ($info['publication']['message'] ? '' : ' hidden') . '>' . esc_html($info['publication']['message']) . '</p>';
+        echo '<section class="cp-xhs cp-platform-card" data-connection="' . esc_attr(wp_json_encode($flags)) . '"><h2>小红书</h2>';
+        echo '<p class="cp-platform-account cp-xhs-account"><strong>' . esc_html($label) . '</strong></p><div class="cp-platform-summary"><p class="cp-xhs-state">' . esc_html($info['state_label']) . '</p><p class="cp-xhs-guidance">' . esc_html($info['guidance']) . '</p>';
+        echo '<p class="cp-xhs-publication" role="status"' . ($info['publication']['message'] ? '' : ' hidden') . '>' . esc_html($info['publication']['message']) . '</p></div>';
+        echo '<div class="cp-platform-actions cp-xhs-actions"><button type="button" class="button cp-xhs-action" data-operation="check"' . ($info['can_check'] ? '' : ' disabled') . '>检查账号连接</button> <button type="button" class="button button-primary cp-xhs-action" data-operation="enable"' . ($info['can_enable'] ? '' : ' disabled') . '>启用自动同步</button> <button type="button" class="button cp-xhs-action" data-operation="pause"' . ($info['can_pause'] ? '' : ' disabled') . '>暂停</button></div>';
+        echo '<div class="cp-platform-details"><p class="cp-xhs-result" role="status" aria-live="polite"></p>';
         echo '<details class="cp-xhs-connection"' . ($info['connected'] ? '' : ' open') . '><summary>' . ($info['connected'] ? '更新本人会话' : '连接小红书 · 第一步') . '</summary><ol><li>在同一浏览器登录本人 <a href="https://www.xiaohongshu.com/" target="_blank" rel="noopener noreferrer">小红书官网</a> 与 <a href="https://creator.xiaohongshu.com/" target="_blank" rel="noopener noreferrer">创作中心</a>。</li><li>在开发者工具 Network 刷新创作中心，从当前请求的 Request Headers 复制完整 Cookie，包含官网 web_session。仅粘贴到下方密码框，不要发送到聊天。</li><li>验证后核对昵称和 UID，再启用自动同步。同一账号更新会话保留原来的启用或暂停选择。</li></ol><label for="cp-xhs-cookie">本人完整会话 Cookie</label><input id="cp-xhs-cookie" class="large-text cp-xhs-cookie" type="password" autocomplete="new-password" spellcheck="false" placeholder="粘贴完整 Cookie；不会回显已有会话"><p><button type="button" class="button button-primary cp-xhs-action" data-operation="connect">验证并连接本人会话</button></p></details>';
-        echo '<div class="cp-xhs-actions"><button type="button" class="button cp-xhs-action" data-operation="check"' . ($info['can_check'] ? '' : ' disabled') . '>检查账号连接</button> <button type="button" class="button button-primary cp-xhs-action" data-operation="enable"' . ($info['can_enable'] ? '' : ' disabled') . '>启用自动同步</button> <button type="button" class="button cp-xhs-action" data-operation="pause"' . ($info['can_pause'] ? '' : ' disabled') . '>暂停</button></div><p class="cp-xhs-result" role="status" aria-live="polite"></p>';
         echo '<details class="cp-xhs-recovery"><summary>连接或发表遇到问题</summary><p><a href="https://creator.xiaohongshu.com/" target="_blank" rel="noopener noreferrer">打开创作中心</a></p><p>会话过期或账号读取要求本人验证时，更新会话后，尚未提交的等待任务按原排期继续。平台拦截最终发表请求时，仅保留当前任务的真实响应；请先在创作中心核对是否存在该篇，不能用账号检查通过代替发表验收。</p><p>已有笔记 ID 只核对同一篇，结果未知的任务不会自动重发。平台真正撤销的会话或人工验证仍需本人处理。</p></details>';
         echo '<details class="cp-xhs-inspection"><summary>请求诊断与近期笔记</summary><p>只读取本人账号和近期笔记，不发表、不重试，不显示 Cookie 或签名值。</p><button type="button" class="button cp-xhs-action" data-operation="inspect"' . ($info['can_inspect'] ? '' : ' disabled') . '>读取诊断与近期候选笔记</button><pre class="cp-xhs-report" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%" role="status" aria-live="polite"></pre></details>';
         echo '<details class="cp-xhs-limits"><summary>文件上限与连接管理</summary><div class="cp-fields"><label>单张图片 · MB<input class="cp-xhs-image-limit" type="number" min="1" max="20" value="' . (int) $c['image_mb'] . '"></label><label>单个视频 · MB<input class="cp-xhs-video-limit" type="number" min="1" max="1024" value="' . (int) $c['video_mb'] . '"></label></div><p><button type="button" class="button cp-xhs-action" data-operation="limits">保存上限</button> <button type="button" class="button cp-xhs-action" data-operation="disconnect"' . ($info['can_disconnect'] ? '' : ' disabled') . '>断开账号并暂停</button></p></details>';
-        echo '</section>';
+        echo '</div></section>';
     }
     public static function row($job, $p, $progress, $ids) {
         $w = $progress['xhs'] ?? array(); $uploaded = count($w['pictures'] ?? array());

@@ -15,7 +15,7 @@ function fntm_sanitize_settings($input) {
     $input = is_array($input) ? $input : array();
     return array(
         'mapbox_token' => isset($input['mapbox_token']) ? sanitize_text_field($input['mapbox_token']) : '',
-        'mapbox_style' => isset($input['mapbox_style']) ? sanitize_text_field($input['mapbox_style']) : 'mapbox/light-v11',
+        'mapbox_style' => fntm_settings()['mapbox_style'],
         'center_lat' => isset($input['center_lat']) ? (string) max(-90, min(90, (float) $input['center_lat'])) : '23',
         'center_lng' => isset($input['center_lng']) ? (string) max(-180, min(180, (float) $input['center_lng'])) : '12',
         'zoom' => isset($input['zoom']) ? (string) max(1, min(18, absint($input['zoom']))) : '2',
@@ -29,12 +29,10 @@ function fntm_settings_page() {
     $s = fntm_settings(); ?>
     <div class="wrap">
         <h1><?php esc_html_e('Map', 'crolord-map'); ?></h1>
-        <p><?php esc_html_e('让走过的地方，在地图上慢慢亮起。', 'crolord-map'); ?></p>
         <form action="options.php" method="post">
             <?php settings_fields('fntm_settings_group'); ?>
             <table class="form-table" role="presentation">
-                <tr><th><label for="fntm-mapbox-token"><?php esc_html_e('Mapbox 公共令牌', 'crolord-map'); ?></label></th><td><input id="fntm-mapbox-token" name="fntm_settings[mapbox_token]" type="text" class="regular-text" value="<?php echo esc_attr($s['mapbox_token']); ?>" autocomplete="off"><p class="description"><?php esc_html_e('只使用受域名限制的公开令牌。不会把私有密钥存入前端。', 'crolord-map'); ?></p></td></tr>
-                <tr><th><label for="fntm-mapbox-style"><?php esc_html_e('Mapbox 样式 ID', 'crolord-map'); ?></label></th><td><input id="fntm-mapbox-style" name="fntm_settings[mapbox_style]" type="text" class="regular-text" value="<?php echo esc_attr($s['mapbox_style']); ?>"></td></tr>
+                <tr><th><label for="fntm-mapbox-token"><?php esc_html_e('地点搜索令牌', 'crolord-map'); ?></label></th><td><input id="fntm-mapbox-token" name="fntm_settings[mapbox_token]" type="text" class="regular-text" value="<?php echo esc_attr($s['mapbox_token']); ?>" autocomplete="off"><p class="description"><?php esc_html_e('使用受域名限制的 Mapbox 公共令牌，用于后台搜索地点。', 'crolord-map'); ?></p></td></tr>
                 <tr><th><?php esc_html_e('默认中心点', 'crolord-map'); ?></th><td><label><?php esc_html_e('纬度', 'crolord-map'); ?> <input name="fntm_settings[center_lat]" type="number" step="any" value="<?php echo esc_attr($s['center_lat']); ?>"></label> &nbsp; <label><?php esc_html_e('经度', 'crolord-map'); ?> <input name="fntm_settings[center_lng]" type="number" step="any" value="<?php echo esc_attr($s['center_lng']); ?>"></label></td></tr>
                 <tr><th><label for="fntm-zoom"><?php esc_html_e('默认缩放', 'crolord-map'); ?></label></th><td><input id="fntm-zoom" name="fntm_settings[zoom]" type="number" min="1" max="18" value="<?php echo esc_attr($s['zoom']); ?>"></td></tr>
                 <tr><th><label for="fntm-radius"><?php esc_html_e('标记聚合半径', 'crolord-map'); ?></label></th><td><input id="fntm-radius" name="fntm_settings[cluster_radius]" type="number" min="20" max="100" value="<?php echo esc_attr($s['cluster_radius']); ?>"> px</td></tr>
@@ -111,17 +109,16 @@ function fntm_post_metabox($post) {
 function fntm_admin_assets($hook) {
     $screen = function_exists('get_current_screen') ? get_current_screen() : null;
     if (!$screen || $screen->base !== 'post' || !in_array($screen->post_type, array('post', 'fntm_place'), true)) return;
-    wp_enqueue_media();
+    if ($screen->post_type === 'fntm_place') wp_enqueue_media();
     wp_enqueue_script('fntm-admin', FNTM_URL . 'assets/admin.min.js', array(), FNTM_VERSION, true);
     wp_enqueue_style('fntm-admin', FNTM_URL . 'assets/admin.min.css', array(), FNTM_VERSION);
     $settings = fntm_settings();
     wp_localize_script('fntm-admin', 'fntmAdmin', array(
         'token' => $settings['mapbox_token'],
-        'noToken' => __('请先在「旅行地点 > 地图设置」填写 Mapbox 公共令牌；也可以手动输入坐标。', 'crolord-map'),
+        'noToken' => __('在「Map → 地图设置」填写地点搜索令牌后即可搜索。', 'crolord-map'),
         'searching' => __('正在搜索…', 'crolord-map'),
         'noResults' => __('没有找到结果。', 'crolord-map'),
         'searchError' => __('搜索失败，请检查令牌或稍后重试。', 'crolord-map'),
-        'usePlace' => __('使用此地点', 'crolord-map'),
         'remove' => __('移除', 'crolord-map'),
     ));
 }

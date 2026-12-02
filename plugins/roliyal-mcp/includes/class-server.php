@@ -119,14 +119,14 @@ final class Roliyal_MCP_Server {
             return $this->error($id, -32022, 'Use the initialize handshake with a supported revision.', 400, array('supported' => self::VERSIONS, 'requested' => '2026-07-28'));
         }
         if ($rpc->method === 'ping') { return $this->ok($id, new stdClass()); }
-        $tools = new Roliyal_MCP_Tools($this->credential);
         if (in_array($rpc->method, array('tools/list', 'resources/list', 'resources/templates/list', 'prompts/list'), true) && !empty($params->cursor)) {
             return $this->error($id, -32602, 'This server has no further cursors.');
         }
-        if ($rpc->method === 'tools/list') { return $this->ok($id, array('tools' => array_values($tools->definitions()))); }
+        if ($rpc->method === 'tools/list') { return $this->ok($id, array('tools' => array_values((new Roliyal_MCP_Tools($this->credential))->definitions()))); }
         if ($rpc->method === 'tools/call') {
             if (!is_string($params->name ?? null) || (property_exists($params, 'arguments') && !is_object($params->arguments))) { return $this->error($id, -32602, 'Tool name and object arguments are required.'); }
             try {
+                $tools = new Roliyal_MCP_Tools($this->credential);
                 $data = $tools->call($params->name, (array) ($params->arguments ?? new stdClass()));
                 $result = array('content' => array(array('type' => 'text', 'text' => wp_json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))), 'isError' => false);
                 if ($this->protocol >= '2025-06-18') { $result['structuredContent'] = $data; }
@@ -144,6 +144,7 @@ final class Roliyal_MCP_Server {
         }
         if ($rpc->method === 'resources/read') {
             if (($params->uri ?? '') !== 'wordpress://site/info') { return $this->error($id, -32002, 'Resource not found'); }
+            $tools = new Roliyal_MCP_Tools($this->credential);
             return $this->ok($id, array('contents' => array(array('uri' => 'wordpress://site/info', 'mimeType' => 'application/json', 'text' => wp_json_encode($tools->call('site_info', array()), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)))));
         }
         if ($rpc->method === 'resources/templates/list') { return $this->ok($id, array('resourceTemplates' => array())); }

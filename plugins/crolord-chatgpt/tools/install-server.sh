@@ -25,6 +25,7 @@ install -d -m 0750 -o crolord-echoes -g "$CROLORD_WEB_GROUP" /var/lib/crolord-ec
 install -d -m 0700 -o crolord-echoes -g crolord-echoes /var/lib/crolord-echoes/work /var/lib/crolord-echoes/.codex
 install -d -m 0755 /opt/crolord-echoes /opt/crolord-echoes/runtime
 install -m 0644 "$CROLORD_SOURCE/echoes-server.py" /opt/crolord-echoes/echoes-server.py
+install -m 0644 "$CROLORD_SOURCE/echoes_agent.py" "$CROLORD_SOURCE/echoes_editorial.py" /opt/crolord-echoes/
 install -m 0644 "$CROLORD_SOURCE/echoes_files.py" "$CROLORD_SOURCE/echoes_mcp.py" "$CROLORD_SOURCE/echoes_update.py" "$CROLORD_SOURCE/echoes_sessions.py" "$CROLORD_SOURCE/echoes_events.py" "$CROLORD_SOURCE/echoes_artifacts.py" "$CROLORD_SOURCE/echoes_documents.py" "$CROLORD_SOURCE/echoes_toolbox.py" "$CROLORD_SOURCE/echoes_clock.py" "$CROLORD_SOURCE/echoes_bailian.py" "$CROLORD_SOURCE/echoes_names.py" /opt/crolord-echoes/
 cp -R -- "$CROLORD_SOURCE/vendor" /opt/crolord-echoes/
 chmod -R a+rX /opt/crolord-echoes/vendor

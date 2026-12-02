@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Roliyal MCP
  * Description: 连接 Echoes 与你的创作空间。
- * Version: 1.2.1
+ * Version: 1.2.2
  * Author: issac
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -10,7 +10,7 @@
  * Text Domain: roliyal-mcp
  */
 defined('ABSPATH') || exit;
-define('ROLIYAL_MCP_VERSION', '1.2.1');
+define('ROLIYAL_MCP_VERSION', '1.2.2');
 // Public pages need the route hooks, not the management and tool implementations.
 // Keep an explicit map: callers may use PHP's case-insensitive class names.
 spl_autoload_register(function ($class) {

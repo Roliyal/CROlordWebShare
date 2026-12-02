@@ -2,14 +2,14 @@
 /**
  * Plugin Name: SEO
  * Description: 让站点的名称、文字与栏目，清晰地呈现在搜索中。
- * Version: 1.2.3
+ * Version: 1.2.12
  * Author: issac
  * Text Domain: crolord-seo
  * Requires at least: 6.2
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) exit;
-define('CROLORD_SEO_VERSION', '1.2.3');
+define('CROLORD_SEO_VERSION', '1.2.12');
 define('CROLORD_SEO_FILE', __FILE__);
 require_once __DIR__ . '/includes/class-core.php';
 require_once __DIR__ . '/includes/class-discovery.php';

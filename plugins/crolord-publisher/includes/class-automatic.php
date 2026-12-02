@@ -27,6 +27,7 @@ final class Crolord_Publisher_Automatic {
         $saved=is_array($saved)?$saved:array();$new=empty($saved['automatic_schema']);
         $default_platforms=array('weibo','x');
         if(class_exists('Crolord_Publisher_XHS')&&Crolord_Publisher_XHS::enabled()){$default_platforms[]='xiaohongshu';}
+        if (Crolord_Publisher_Moments_Sync::enabled_since()) { $default_platforms[] = 'moments'; }
         
         $value=wp_parse_args($saved,array('automatic_schema'=>1,'auto_sync'=>true,'share_layout'=>'album','x_presentation'=>'card','platforms'=>array('weibo','x'),'title'=>'','location'=>'','place_id'=>'','images'=>array(),'platform_images'=>array(),'media_mode'=>empty($saved['images'])?'article':'manual','x_delivery'=>'buffer','weibo_delivery'=>'php','weibo_format'=>'images','weibo_statement'=>0,'weibo_video_id'=>0,'weibo_video_title'=>'','not_before'=>0));
         // Editor preferences apply only to future snapshots. Never rewrite an existing job.
@@ -34,7 +35,7 @@ final class Crolord_Publisher_Automatic {
         $value['share_layout']='album';
         $value['x_presentation']=$value['x_presentation']==='photos'?'photos':'card';
         if(!array_key_exists('platforms',$saved)){$value['platforms']=$default_platforms;}
-        $value['platforms']=array_values(array_intersect(array('weibo','x','xiaohongshu','douyin'),(array)$value['platforms']));
+        $value['platforms']=array_values(array_intersect(array_keys(Crolord_Publisher_Platforms::selectable()), (array)$value['platforms']));
         if(($saved['douyin_protocol']??'')!==Crolord_Publisher_Douyin::PROTOCOL){$value['platforms']=array_values(array_diff($value['platforms'],array('douyin')));}
         // An explicit selection that no longer contains supported platforms stays empty.
         $value['automatic_schema']=1;$value['x_delivery']='buffer';$value['weibo_delivery']='php';$value['location']='';$value['place_id']='';
@@ -44,6 +45,16 @@ final class Crolord_Publisher_Automatic {
         }
         
         return $value;
+    }
+    private static function publication_selection($id, $pending) {
+        $saved = get_post_meta($id, '_crolord_publisher_selection', true);
+        $selection = self::defaults($saved);
+        $selection['requested_by'] = (int) ($pending['by'] ?? 0);
+        $since = Crolord_Publisher_Moments_Sync::enabled_since();
+        if (!$since || (int) ($pending['at'] ?? 0) < $since) {
+            $selection['platforms'] = array_values(array_diff($selection['platforms'], array('moments')));
+        }
+        return $selection;
     }
     private static function owner($post) {
         $current=get_current_user_id();$actor=$current?:((int)get_post_meta($post->ID,self::OWNER,true)?:$post->post_author);
@@ -74,7 +85,7 @@ final class Crolord_Publisher_Automatic {
         if (!is_array($pending)) { return; }
         if ($new_publication && !get_post_meta($id, Crolord_Publisher_Poetic_Slug::META, true)) { Crolord_Publisher_Poetic_Slug::prepare($post); }
         $pending['ready'] = true; update_post_meta($id, self::PENDING, $pending);
-        $selection = self::defaults(get_post_meta($id, '_crolord_publisher_selection', true)); $selection['requested_by'] = (int) ($pending['by'] ?? 0);
+        $selection = self::publication_selection($id, $pending);
         if (!empty($selection['auto_sync']) && $selection['platforms']) {
             try { Crolord_Publisher::reserve_selection($id, $selection); }
             catch (Throwable $e) { update_post_meta($id, '_crolord_publisher_error', $e->getMessage()); }
@@ -144,11 +155,12 @@ final class Crolord_Publisher_Automatic {
     public static function complete($id) {
         $pending = get_post_meta($id, self::PENDING, true);
         if (!is_array($pending) || empty($pending['ready']) || get_post_meta($id, self::DONE, true)) { return; }
+        Crolord_Publisher_Store::expire_stale($id);
         $post = get_post($id);
         if (!$post || $post->post_status !== 'publish' || $post->post_password) { Crolord_Publisher_Preparation::notes($id, '文章不再公开或有密码，未提交平台。'); delete_post_meta($id, self::PENDING); return; }
         $owner = (int) ($pending['by'] ?? 0);
         if (!$owner || !user_can($owner, 'crolord_publish_social') || !user_can($owner, 'edit_post', $id)) { Crolord_Publisher_Preparation::notes($id, '发布者权限已改变，未提交平台。'); delete_post_meta($id, self::PENDING); return; }
-        $selection = self::defaults(get_post_meta($id, '_crolord_publisher_selection', true)); $selection['requested_by'] = $owner;
+        $selection = self::publication_selection($id, $pending);
         try {
             if (!empty($selection['auto_sync']) && $selection['platforms']) {
                 foreach (Crolord_Publisher_Store::jobs($id) as $j) {

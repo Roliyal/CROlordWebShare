@@ -2,15 +2,31 @@
 Contributors: issac
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 1.6.17
+Stable tag: 1.6.25
 License: GPL-2.0-or-later
 
-Wayfarer travel map with place indexes, linked posts, search, clusters, optional detailed tiles and a local Canvas overview. The search field sits beside the map label on the right. Country/year dropdowns are removed; search still matches cities, regions, years and linked stories. Existing records and original Mac typography remain intact.
+Wayfarer travel map with a local Canvas overview, place indexes, linked posts, search, and marker clusters. Search matches cities, regions, years, and linked stories.
 
-Deactivate fieldnotes-travel-map before enabling this replacement. Legacy fntm settings/content types and [fieldnotes_travel_map] / [fieldnotes_travel_countries] shortcodes remain compatible. New and old theme template directories are recognized. Existing Mapbox token and location data are retained. External basemaps require suitable network access.
+Deactivate fieldnotes-travel-map before enabling this replacement. Legacy fntm settings/content types and [fieldnotes_travel_map] / [fieldnotes_travel_countries] shortcodes remain compatible. The Mapbox public token is used for place searches in the editor.
 
 Leaflet, MarkerCluster and Natural Earth assets retain their included licenses and attribution.
+The TW flag image uses the public domain artwork at https://commons.wikimedia.org/wiki/File:Flag_of_the_Republic_of_China.svg
 Source and versioned ZIP: https://github.com/Roliyal/CROlordWebShare
+
+= 1.6.25 =
+Remove unused tile and dropdown code, reduce editor asset loading, and update only the location relationships that changed.
+
+= 1.6.24 =
+Use a local Taipei flag image in related places and the country list.
+
+= 1.6.23 =
+Pack the same Natural Earth coordinates into a smaller atlas. Build the place index when it opens or is needed for search. The map scales on wide screens.
+
+= 1.6.22 =
+Remove the decorative arrow from each place card in the Wayfarer index. Place selection and related story links remain available.
+
+= 1.6.21 =
+Show the footprint button on the map overview. Opening the place index or a place detail hides the button until that panel closes. The map and keyboard can dismiss the index.
 
 = 1.6.17 =
 Remove the visible opening sentence above the Wayfarer map. Retain an accessible map heading, the statistics/search row, existing map view and footprint drawer.
@@ -26,9 +42,6 @@ Recognize crolord and its child themes when initializing the original ten labell
 
 = 1.4.3 =
 Batch related post, term and attachment caches before rendering map data. Smaller fallback previews when used with crolord 2.2.0. Original map layout, controls and records are preserved.
-
-== 在线授权 ==
-本站组件支持域名绑定的在线授权。按仓库 docs/licensing.md 部署服务及设置发行公钥；后台「设置 → crolord 授权」可激活、验证与释放授权。现有站点默认兼容模式，开启授权限制后才控制受保护操作。
 
 = 1.5.2 =
 Background cache for real OpenStreetMap city Polygon/MultiPolygon boundaries via Nominatim. Existing places are queued once on an administrator visit; WordPress Cron and outbound HTTPS are required. Each lookup is serialized and cached, with simplified geometry capped at 3000 coordinates. Public rendering never calls a geocoder. Valid cached shapes highlight on the existing map and in city silhouette modules; unsupported or failed geometry leaves original points and covers intact. Saving a place retries an uncached boundary. Attribution is retained.

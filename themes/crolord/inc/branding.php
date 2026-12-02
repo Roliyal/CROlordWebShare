@@ -32,26 +32,51 @@ function crolord_brand_image_url($size = 512) {
 function crolord_site_logo() {
     $name = get_bloginfo('name');
     $image = crolord_branding_logo_id();
-    $priority = is_front_page() ? 'auto' : 'high';
     if ($image && crolord_original_portrait_id()) {
-        echo '<a class="custom-logo-link crolord-avatar-logo-link" href="' . esc_url(home_url('/')) . '" rel="home" aria-label="' . esc_attr(sprintf(__('返回 %s 首页', 'crolord'), $name)) . '">' . '<img class="custom-logo crolord-avatar-logo crolord-image-logo" src="' . esc_url(crolord_original_portrait_url()) . '" width="35" height="35" alt="' . esc_attr($name) . '" loading="eager" decoding="async" fetchpriority="' . $priority . '">' . '</a>';
+        echo '<a class="custom-logo-link crolord-avatar-logo-link" href="' . esc_url(home_url('/')) . '" rel="home" aria-label="' . esc_attr(sprintf(__('返回 %s 首页', 'crolord'), $name)) . '">' . '<img class="custom-logo crolord-avatar-logo crolord-image-logo" src="' . esc_url(crolord_original_portrait_url()) . '" width="35" height="35" alt="' . esc_attr($name) . '" loading="eager" decoding="async">' . '</a>';
         return;
     }
     $source = $image ? crolord_brand_image_url(128) : get_template_directory_uri() . '/assets/branding/site-mark.svg';
     printf(
-        '<a class="custom-logo-link crolord-avatar-logo-link" href="%1$s" rel="home" aria-label="%2$s"><img class="custom-logo crolord-avatar-logo %5$s" src="%3$s" width="35" height="35" alt="%4$s" loading="eager" decoding="async" fetchpriority="%6$s"></a>',
+        '<a class="custom-logo-link crolord-avatar-logo-link" href="%1$s" rel="home" aria-label="%2$s"><img class="custom-logo crolord-avatar-logo crolord-image-logo" src="%3$s" width="35" height="35" alt="%4$s" loading="eager" decoding="async"></a>',
         esc_url(home_url('/')),
         esc_attr(sprintf(__('返回 %s 首页', 'crolord'), $name)),
         esc_url($source),
-        esc_attr($name),
-        'crolord-image-logo',
-        $priority
+        esc_attr($name)
     );
+}
+
+function crolord_uses_browser_icon() {
+    $id = crolord_branding_logo_id() ?: absint(get_option('site_icon'));
+    return !$id || crolord_original_portrait_id() || (bool) get_theme_mod('crolord_use_theme_browser_icon', false);
+}
+
+function crolord_browser_icon_url($file) {
+    $directory = '/assets/branding/';
+    $fallbacks = array(
+        'browser-icon-16.png' => 'site-icon-16.png',
+        'browser-icon-32.png' => 'site-icon-32.png',
+        'browser-icon.svg' => 'site-mark.svg',
+    );
+    if (isset($fallbacks[$file]) && !is_readable(get_template_directory() . $directory . $file)) $file = $fallbacks[$file];
+    return get_template_directory_uri() . $directory . $file . '?ver=' . rawurlencode(FIELDNOTES_VERSION);
+}
+
+function crolord_brand_seo_icon() {
+    if (!is_callable(array('Crolord_SEO_Core', 'search_icon')) || Crolord_SEO_Core::conflict()) return array();
+    return Crolord_SEO_Core::search_icon(Crolord_SEO_Core::settings());
 }
 
 function crolord_brand_site_icon_url($url, $size, $blog_id = 0) {
     if ($blog_id && (int) $blog_id !== get_current_blog_id()) return $url;
+    $search_icon = crolord_brand_seo_icon();
+    if ($search_icon) return $search_icon['url'];
     if ((int) $size <= 64) {
+        if (crolord_uses_browser_icon()) {
+            if ((int) $size <= 16) return crolord_browser_icon_url('browser-icon-16.png');
+            if ((int) $size <= 32) return crolord_browser_icon_url('browser-icon-32.png');
+            return crolord_browser_icon_url('browser-icon.svg');
+        }
         $icon = get_option('crolord_brand_favicon', array());
         $id = crolord_branding_logo_id() ?: absint(get_option('site_icon'));
         if (is_array($icon) && $id && (int) ($icon['source_id'] ?? 0) === $id && !empty($icon['url'])) return $icon['url'];
@@ -195,20 +220,47 @@ function crolord_brand_raster_icon_tags($tags) {
     array_unshift($tags, '<link rel="icon" type="image/png" sizes="32x32" href="' . esc_url($saved['icon_url']) . '">');
     return $tags;
 }
-add_filter('site_icon_meta_tags', 'crolord_brand_raster_icon_tags', 110);
 
-function crolord_brand_ico_tag($tags) {
-    if (!crolord_branding_logo_id() && !get_option('site_icon')) {
-        $tags[] = sprintf('<link rel="shortcut icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="%s">', esc_url(get_template_directory_uri() . '/assets/branding/favicon.ico?ver=' . rawurlencode(FIELDNOTES_VERSION)));
-        $tags[] = sprintf('<link rel="icon" type="image/svg+xml" sizes="any" href="%s">', esc_url(get_template_directory_uri() . '/assets/branding/site-mark.svg'));
+function crolord_brand_browser_icon_tags($tags) {
+    $search_icon = is_admin() ? crolord_brand_seo_icon() : array();
+    if (!$search_icon && !crolord_uses_browser_icon()) return crolord_brand_raster_icon_tags($tags);
+    $tags = array_values(array_filter($tags, function ($tag) {
+        return !preg_match('~\brel\s*=\s*(["\'])(?:shortcut\s+)?icon\1~i', $tag);
+    }));
+    if ($search_icon) {
+        $tags[] = sprintf('<link rel="icon" href="%s" type="%s" sizes="%dx%d">',
+            esc_url($search_icon['url']), esc_attr($search_icon['type']), $search_icon['width'], $search_icon['height']);
+        return $tags;
     }
+    $tags[] = sprintf('<link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="%s">', esc_url(crolord_browser_icon_url('favicon.ico')));
+    foreach (array(16, 32) as $size) {
+        $tags[] = sprintf('<link rel="icon" type="image/png" sizes="%1$dx%1$d" href="%2$s">', $size, esc_url(crolord_browser_icon_url('browser-icon-' . $size . '.png')));
+    }
+    $tags[] = sprintf('<link rel="icon" type="image/svg+xml" sizes="any" href="%s">', esc_url(crolord_browser_icon_url('browser-icon.svg')));
     return $tags;
 }
-add_filter('site_icon_meta_tags', 'crolord_brand_ico_tag', 20);
+add_filter('site_icon_meta_tags', 'crolord_brand_browser_icon_tags', 110);
+
+function crolord_toolbar_favicon_style() {
+    if (!is_admin_bar_showing()) return;
+    wp_add_inline_style('admin-bar', '#wpadminbar #wp-admin-bar-site-name > .ab-item > img.site-icon[src*="/roliyal-favicon"] {
+      filter: brightness(0) invert(1);
+      mix-blend-mode: difference;
+      opacity: .86;
+    }');
+}
+add_action('wp_enqueue_scripts', 'crolord_toolbar_favicon_style', 20);
+add_action('admin_enqueue_scripts', 'crolord_toolbar_favicon_style', 20);
 
 function crolord_brand_customize($customizer) {
     $customizer->add_setting('crolord_identity_style', array('default'=>'mark', 'sanitize_callback'=>'crolord_brand_style_sanitize'));
     $customizer->add_control('crolord_identity_style', array('label'=>__('站点标识样式', 'crolord'), 'section'=>'title_tagline', 'type'=>'select', 'choices'=>array('mark'=>__('透明线稿', 'crolord'), 'image'=>__('已上传的 Logo 图片', 'crolord')), 'description'=>__('简约标识，也可选用自己的图片。', 'crolord')));
+    $customizer->add_setting('crolord_use_bundled_portrait', array('default' => false, 'sanitize_callback' => 'rest_sanitize_boolean'));
+    $customizer->add_control('crolord_use_bundled_portrait', array('label' => __('在页眉和登录页使用主题线稿', 'crolord'), 'section' => 'title_tagline', 'type' => 'checkbox'));
+    $customizer->add_setting('crolord_use_theme_browser_icon', array('default' => false, 'sanitize_callback' => 'rest_sanitize_boolean'));
+    $customizer->add_control('crolord_use_theme_browser_icon', array('label' => __('使用主题浏览器图标', 'crolord'), 'section' => 'title_tagline', 'type' => 'checkbox'));
+    $customizer->add_setting('crolord_footer_registration', array('default' => '', 'sanitize_callback' => 'sanitize_text_field'));
+    $customizer->add_control('crolord_footer_registration', array('label' => __('页脚网站备案号（留空隐藏）', 'crolord'), 'section' => 'title_tagline', 'type' => 'text'));
 }
 function crolord_brand_style_sanitize($value) { return $value === 'image' ? 'image' : 'mark'; }
 add_action('customize_register', 'crolord_brand_customize', 22);
@@ -354,7 +406,7 @@ add_action('template_redirect', 'crolord_redirect_old_page_paths', 8);
 
 function crolord_original_portrait_id() {
     $id = crolord_branding_logo_id();
-    return $id && wp_basename((string) get_attached_file($id)) === 'issac-original-avatar.png' ? $id : 0;
+    return $id && get_theme_mod('crolord_use_bundled_portrait', false) ? $id : 0;
 }
 
 function crolord_original_portrait_url() {

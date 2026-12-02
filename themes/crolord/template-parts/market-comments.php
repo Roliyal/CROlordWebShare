@@ -4,6 +4,7 @@ $comment_query = array(
     'post_id' => get_the_ID(), 'status' => 'approve', 'type' => 'comment',
     'number' => 0, 'orderby' => array('comment_date_gmt' => 'DESC', 'comment_ID' => 'DESC'),
     'order' => 'DESC', 'hierarchical' => false, 'no_found_rows' => true,
+    'update_comment_meta_cache' => false,
 );
 if (is_user_logged_in()) {
     $comment_query['include_unapproved'] = array(get_current_user_id());
@@ -28,14 +29,13 @@ $root_for_comment = static function ($id) use (&$thread_roots, $comments_by_id) 
     return $current;
 };
 $thread_ids = array();
+$thread_positions = array();
 foreach ($all_comments as $item) {
     $root = $root_for_comment((int) $item->comment_ID);
-    if (!in_array($root, $thread_ids, true)) $thread_ids[] = $root;
-}
-$replies_by_root = array();
-foreach (array_reverse($all_comments) as $item) {
-    $id = (int) $item->comment_ID; $root = $root_for_comment($id);
-    if ($id !== $root) $replies_by_root[$root][] = $id;
+    if (!isset($thread_positions[$root])) {
+        $thread_positions[$root] = count($thread_ids);
+        $thread_ids[] = $root;
+    }
 }
 $board_pages = max(1, (int) ceil(count($thread_ids) / 5));
 $board_page = isset($_GET['board_page']) && is_scalar($_GET['board_page']) ? min($board_pages, max(1, absint($_GET['board_page']))) : 1;
@@ -45,11 +45,9 @@ foreach (array('stock', 'period', 'adjust', 'notes_page', 'unapproved', 'moderat
 }
 $base_url = add_query_arg($query_args, get_permalink(get_the_ID()));
 // Keep one reply visible; all other replies belong to a simple local fold.
-$comment_location = static function ($id) use ($root_for_comment, $thread_ids) {
+$comment_location = static function ($id) use ($root_for_comment, $thread_positions) {
     $root = $root_for_comment($id);
-    $root_index = array_search($root, $thread_ids, true);
-    $args = array('board_page' => (int) floor($root_index / 5) + 1);
-    return $args;
+    return array('board_page' => intdiv($thread_positions[$root] ?? 0, 5) + 1);
 };
 $comment_url = static function ($id) use ($comment_location, $base_url) {
     return add_query_arg($comment_location($id), $base_url) . '#comment-' . $id;
@@ -63,15 +61,31 @@ if ($focus_id && isset($comments_by_id[$focus_id])) {
     $expanded_root = $root_for_comment($focus_id);
     $focus_url = $comment_url($focus_id);
 }
+$visible_thread_ids = array_slice($thread_ids, ($board_page - 1) * 5, 5);
 $selected_roots = array();
-foreach (array_slice($thread_ids, ($board_page - 1) * 5, 5) as $id) $selected_roots[] = $comments_by_id[$id];
+$replies_by_root = array();
+$visible_comment_ids = $visible_thread_ids;
+foreach ($visible_thread_ids as $id) {
+    $selected_roots[] = $comments_by_id[$id];
+    $replies_by_root[$id] = array();
+}
+foreach ($all_comments as $item) {
+    $id = (int) $item->comment_ID;
+    $root = $thread_roots[$id];
+    if ($id !== $root && isset($replies_by_root[$root])) {
+        $replies_by_root[$root][] = $id;
+        $visible_comment_ids[] = $id;
+    }
+}
+foreach ($replies_by_root as $root => $replies) $replies_by_root[$root] = array_reverse($replies);
+if ($visible_comment_ids) update_meta_cache('comment', $visible_comment_ids);
 $reply_author_context = static function ($link, $author, $id) use ($comments_by_id, $comment_url) {
     $item = $comments_by_id[(int) $id] ?? null;
     $parent = $item ? (int) $item->comment_parent : 0;
     if (!$parent || !isset($comments_by_id[$parent])) return $link;
     return $link . '<span class="fn-reply-target">回复 <a href="' . esc_url($comment_url($parent)) . '" aria-label="查看被回复的留言">' . esc_html(get_comment_author($parent)) . '</a></span>';
 };
-$comment_walker = new class($comments_by_id, $replies_by_root, $expanded_root) extends Walker_Comment {
+$comment_walker = new class($comments_by_id, $replies_by_root, $expanded_root) extends Crolord_Comment_Walker {
     private $items; private $replies; private $expanded_root;
     public function __construct($items, $replies, $expanded_root) {
         if (method_exists('Walker_Comment', '__construct')) parent::__construct();
@@ -118,6 +132,6 @@ $has = !empty($selected_roots);
         <?php if ($board_page > 1) : ?><a class="prev" href="<?php echo esc_url(add_query_arg('board_page', $board_page - 1, $base_url) . '#comments'); ?>">上一页</a><?php endif; ?>
         <?php if ($board_page < $board_pages) : ?><a class="next" href="<?php echo esc_url(add_query_arg('board_page', $board_page + 1, $base_url) . '#comments'); ?>">下一页</a><?php endif; ?>
     </nav><?php endif; ?>
-    <?php comment_form(array('title_reply' => '写下此刻的想法', 'label_submit' => '留下留言', 'comment_notes_before' => '')); ?>
+    <?php fieldnotes_comment_form(); ?>
     <?php if (!comments_open()) : ?><p class="boughs-empty">留言暂时收起。已有的文字，仍在这里。</p><?php endif; ?>
 </div>

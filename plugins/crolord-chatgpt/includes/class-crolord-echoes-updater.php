@@ -68,7 +68,13 @@ final class Crolord_Echoes_Updater {
         }
     }
     public static function upgraded($upgrader, $options) {
-        if (($options['type'] ?? '') === 'plugin') self::maybe_update(true);
+        if (($options['type'] ?? '') !== 'plugin') return;
+        $plugin = plugin_basename(FIELDNOTES_CHATGPT_FILE);
+        $plugins = (array) ($options['plugins'] ?? $options['plugin'] ?? array());
+        if (($options['action'] ?? '') === 'install' && $upgrader instanceof Plugin_Upgrader) {
+            $plugins[] = $upgrader->plugin_info();
+        }
+        if (in_array($plugin, $plugins, true)) self::maybe_update(true);
     }
     public static function notice() {
         if (!current_user_can('update_plugins')) return;
@@ -77,7 +83,8 @@ final class Crolord_Echoes_Updater {
         echo '<div class="notice notice-error"><p>' . esc_html($notice['message']) . '</p></div>';
     }
 }
-add_action('admin_init', array('Crolord_Echoes_Updater', 'maybe_update'), 30);
+add_action('load-settings_page_fieldnotes-chatgpt', array('Crolord_Echoes_Updater', 'maybe_update'));
+add_action('load-settings_page_crolord-personal-agent', array('Crolord_Echoes_Updater', 'maybe_update'));
 add_action(Crolord_Echoes_Updater::HOOK, array('Crolord_Echoes_Updater', 'run'), 10, 1);
 add_action('upgrader_process_complete', array('Crolord_Echoes_Updater', 'upgraded'), 20, 2);
 add_action('admin_notices', array('Crolord_Echoes_Updater', 'notice'));

@@ -30,6 +30,7 @@ final class Crolord_Publisher {
             Crolord_Publisher_Douyin_Admin::boot();
         }
         Crolord_Publisher_Buffer::boot();
+        Crolord_Publisher_Weibo_Session::boot();
         Crolord_Publisher_XHS_Session::boot();
         // Browser-extension execution endpoints remain retired for both platforms.
         Crolord_Publisher_Wechat_History::boot();
@@ -44,6 +45,9 @@ final class Crolord_Publisher {
     }
     public static function snapshot($post_id, $selection) {
         $card=($selection['share_layout']??'')==='card';$article=get_post($post_id);
+        if (($selection['platforms'] ?? array()) === array('moments')) {
+            return Crolord_Publisher_Moments_Sync::snapshot($article, $selection);
+        }
         if(!Crolord_Publisher_Platforms::needs_images($selection)){$selection['images']=array();$selection['platform_images']=array('weibo'=>array(),'x'=>array());$selection['allow_empty_media']=true;}
         if(($selection['share_layout']??'')==='platform'){$selection['weibo_format']='images';}
         $only_video=count($selection['platforms']??array())===1&&in_array('weibo',$selection['platforms'],true)&&($selection['weibo_format']??'')==='video';
@@ -81,6 +85,7 @@ final class Crolord_Publisher {
     }
     public static function for_platform($payload, $platform) {
         if (!isset(Crolord_Publisher_Platforms::selectable()[$platform])) { throw new RuntimeException('同步平台已停用或不存在。'); }
+        if ($platform === 'moments') { return $payload; }
         if(($payload['share_layout']??'')==='platform'){
             $payload['requested_layout']='platform';$payload['share_layout']=Crolord_Publisher_Platforms::layout($payload,$platform);
         }
@@ -114,6 +119,7 @@ final class Crolord_Publisher {
     }
     public static function bind($payload, $platform) {
         if (!isset(Crolord_Publisher_Platforms::selectable()[$platform])) { throw new RuntimeException('同步平台已停用或不存在。'); }
+        if ($platform === 'moments') { return $payload; }
         $config = Crolord_Publisher_Platforms::config($platform);
         $payload['account'] = $config['uid'] ?? '';
         
@@ -141,7 +147,7 @@ final class Crolord_Publisher {
         if (!$post || $post->post_status !== 'publish' || $post->post_password || !$by || !user_can($by, 'crolord_publish_social') || !user_can($by, 'edit_post', $post_id)) { throw new RuntimeException('文章尚未公开或发布者权限不足，未建立同步任务。'); }
         $result = array();
         foreach ($selection['platforms'] as $platform) {
-            if (in_array($platform, array('weibo', 'x', 'xiaohongshu', 'douyin'), true)) { $result[$platform] = Crolord_Publisher_Preparation::reserve($post_id, $platform, $selection); }
+            if (isset(Crolord_Publisher_Platforms::selectable()[$platform])) { $result[$platform] = Crolord_Publisher_Preparation::reserve($post_id, $platform, $selection); }
         }
         return $result;
     }
@@ -239,6 +245,7 @@ final class Crolord_Publisher {
         if (!isset(Crolord_Publisher_Platforms::selectable()[$job['platform']])) { throw new RuntimeException('同步平台已停用或不存在。'); }
         $payload = json_decode($job['payload'], true); $progress = json_decode($job['progress'], true) ?: array(); $ids = json_decode($job['remote_ids'], true) ?: array();
         if (!empty($payload['preparation'])) { Crolord_Publisher_Store::write($job, array('state' => 'prepare_failed', 'lease' => '', 'error_text' => '链接与媒体尚未完成准备，未上传或发表。')); return; }
+        if ($job['platform'] === 'moments') { Crolord_Publisher_Moments_Sync::step($job, $payload, $progress); return; }
         // Receipt polling never needs to republish or re-read changed article media.
         
         

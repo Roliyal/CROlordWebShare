@@ -1,5 +1,5 @@
 <?php if(!defined('ABSPATH'))exit; ?>
-<fieldset data-mcp-server style="max-width:820px;margin:16px 0;padding:18px;border:1px solid #dedee4;border-radius:8px;background:#fff"><legend>MCP 服务</legend>
+<fieldset data-mcp-server><legend>MCP 服务</legend>
 <p><label>标识 <input data-mcp-field="id" value="<?php echo esc_attr($server['id']??''); ?>" maxlength="40" placeholder="例如 docs"></label> <label>显示名称 <input data-mcp-field="name" value="<?php echo esc_attr($server['name']??''); ?>"></label></p>
 <p><label>服务地址 <input type="url" class="large-text" data-mcp-field="url" value="<?php echo esc_attr($server['url']??''); ?>" placeholder="https://服务域名/mcp"></label></p>
 <p><label>允许的工具名 <textarea rows="3" class="large-text" data-mcp-field="tools" placeholder="search, fetch"><?php echo esc_textarea(implode(', ',is_array($server['tools']??null)?$server['tools']:array())); ?></textarea></label></p>

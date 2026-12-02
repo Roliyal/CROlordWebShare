@@ -9,7 +9,7 @@ final class Roliyal_MCP_Tools {
     private function schema($properties = array(), $required = array()) {
         return array('type' => 'object', 'properties' => (object) $properties, 'required' => $required, 'additionalProperties' => false);
     }
-    public function definitions() {
+    private function content_definitions() {
         $text = array('type' => 'string', 'maxLength' => 200);
         $id = array('type' => 'integer', 'minimum' => 1);
         $page = array('type' => 'integer', 'minimum' => 1, 'maximum' => 10000, 'default' => 1);
@@ -33,16 +33,22 @@ final class Roliyal_MCP_Tools {
             $write = in_array($name, array('create_draft', 'update_draft'), true);
             $out[$name] = array('name' => $name, 'title' => $s[0], 'description' => $s[1], 'inputSchema' => $s[2], 'annotations' => array('readOnlyHint' => !$write, 'destructiveHint' => $name === 'update_draft', 'idempotentHint' => true, 'openWorldHint' => false));
         }
-        return $out + (new Roliyal_MCP_Management($this->credential))->definitions();
+        return $out;
+    }
+    public function definitions() {
+        return $this->content_definitions() + (new Roliyal_MCP_Management($this->credential))->definitions();
     }
     public function call($name, $args) {
-        $definitions = $this->definitions();
-        if (!isset($definitions[$name])) { throw new Roliyal_MCP_Input_Error('未知工具或当前连接没有该工具权限。'); }
+        $definitions = $this->content_definitions();
+        $management = null;
+        if (!isset($definitions[$name])) {
+            $management = new Roliyal_MCP_Management($this->credential);
+            $definitions = $management->definitions();
+            if (!isset($definitions[$name])) { throw new Roliyal_MCP_Input_Error('未知工具或当前连接没有该工具权限。'); }
+        }
         $schema = $definitions[$name]['inputSchema'];
         self::validate((object) $args, $schema, 'arguments');
-        $management = new Roliyal_MCP_Management($this->credential);
-        if (isset($management->definitions()[$name])) { return $management->call($name, $args); }
-        return $this->$name($args);
+        return $management ? $management->call($name, $args) : $this->$name($args);
     }
     public static function validate($value, $schema, $path) {
         $type = $schema['type']; $valid = true;

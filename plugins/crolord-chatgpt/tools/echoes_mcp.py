@@ -16,6 +16,7 @@ class McpError(ValueError):
 class Client:
     def __init__(self, server):
         self.server, self.session, self.protocol = server, None, "2025-03-26"
+        self.session_used = 0
         self.deadline = time.monotonic() + 20
         self.response_limit = 1048576
         self.url = urllib.parse.urlsplit(server["url"])
@@ -110,12 +111,15 @@ class Client:
             connection.request("POST", path, json.dumps(message).encode(), headers)
             response = connection.getresponse()
             if not 200 <= response.status < 300:
+                if response.status == 404 and self.session:
+                    self.session_used = 0
                 raise McpError("MCP 服务返回 HTTP " + str(response.status) + "，请在后台检查地址与认证。")
             session = response.getheader("Mcp-Session-Id")
             if session:
                 if len(session) > 512 or "\r" in session or "\n" in session:
                     raise McpError("MCP 会话格式无效。")
                 self.session = session
+            self.session_used = time.monotonic()
             if "id" not in message:
                 return {}
             limit = 0
@@ -167,7 +171,8 @@ class Client:
     def call(self, method, params=None):
         return self.request({"jsonrpc": "2.0", "id": secrets.token_hex(8), "method": method, "params": params or {}})
 
-    def tools(self, discover=False):
+    def initialize(self):
+        self.session = None
         result = self.call("initialize", {"protocolVersion": self.protocol, "capabilities": {},
                                           "clientInfo": {"name": "crolord-echoes", "version": "1.16.0"}})
         protocol = result.get("protocolVersion")
@@ -175,6 +180,9 @@ class Client:
             raise McpError("MCP 协议版本暂不兼容。")
         self.protocol = protocol
         self.request({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def tools(self, discover=False):
+        self.initialize()
         tools, cursor = [], None
         for page in range(16):
             result = self.call("tools/list", {"cursor": cursor} if cursor else {})
@@ -195,6 +203,8 @@ class Client:
     def invoke(self, name, arguments, on_files=None, file_limit=67108864):
         if name not in self.server.get("tools", []):
             raise McpError("工具未获站主授权。")
+        if self.session and time.monotonic() - self.session_used >= 120:
+            self.initialize()
         self.response_limit = min(384 * 1048576, max(1048576, int(file_limit) * 4 // 3 * 3 + 1048576)) if on_files else 1048576
         result = self.call("tools/call", {"name": name, "arguments": arguments})
         artifacts, notices = on_files(result) if on_files and not result.get("isError") else ([], [])
@@ -213,5 +223,20 @@ class Client:
         if not text:
             text = "工具未返回可显示的文字结果。"
         output = {"success": not bool(result.get("isError")), "contentItems": [{"type": "inputText", "text": text[:64000]}]}
+        if self.server.get('wordpress_media') is True:
+            receipt = result.get('structuredContent')
+            if not isinstance(receipt, dict):
+                for item in (result.get('content') or [])[:4]:
+                    if not isinstance(item, dict) or item.get('type') != 'text' or not isinstance(item.get('text'), str):
+                        continue
+                    try:
+                        parsed = json.loads(item['text'])
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(parsed, dict):
+                        receipt = parsed
+                        break
+            if isinstance(receipt, dict):
+                output['_wordpress'] = receipt
         if on_files:output.update(_artifacts=artifacts, _notices=notices)
         return output

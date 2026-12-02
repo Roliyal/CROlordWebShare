@@ -5,11 +5,15 @@ $icon = function ($name, $size = 20) {
         'arrow' => '<path d="M12 19V5m-6 6 6-6 6 6"/>',
         'plus' => '<path d="M12 5v14M5 12h14"/>',
         'lock' => '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
-        'new' => '<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M16 4l4 4M10 14l1-5 8-8 4 4-8 8-5 1Z"/>',
-        'tools' => '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3ZM4 7.5l8 4.5 8-4.5M12 12v9M8 5.3l8 4.5"/>',
+        'new' => '<path d="M12 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5"/><path d="M11 13.5l.6-3 6.6-6.6a1.9 1.9 0 0 1 2.7 2.7l-6.6 6.6-3.3.3Z"/>',
+        'tools' => '<path d="M9 4a3 3 0 1 0 0 6h1v4H9a3 3 0 1 0 3 3v-1h4v1a3 3 0 1 0 3-3h-1v-4h1a3 3 0 1 0-3-3v1h-4V7a3 3 0 0 0-3-3Z"/>',
         'eye' => '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/>',
         'chevron' => '<path d="m9 5 7 7-7 7"/>',
         'close' => '<path d="m6 6 12 12M6 18 18 6"/>',
+        'stock' => '<path d="M5 15v3m0-8v2m7-2v8m0-13v2m7 4v7m0-13v3"/><path d="M3.5 12h3v3h-3zM10.5 7h3v3h-3zM17.5 8h3v3h-3z"/>',
+        'wayfarer' => '<path d="M19.2 9.4c0 5-7.2 10.7-7.2 10.7S4.8 14.4 4.8 9.4a7.2 7.2 0 1 1 14.4 0Z"/><circle cx="12" cy="9.5" r="2.3"/>',
+        'photo' => '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-4 3 2.5 3.5-4 5 4.5"/>',
+        'calendar' => '<rect x="3.5" y="5.5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v4m9-4v4m-13 3h17"/>',
     );
     echo '<svg viewBox="0 0 24 24" width="' . (int) $size . '" height="' . (int) $size . '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
 };
@@ -43,9 +47,23 @@ $icon = function ($name, $size = 20) {
             </div>
         </div>
     <?php else : ?>
+        <?php
+        $article_topics = Crolord_Personal_Agent::enabled() ? array_intersect_key(
+            require __DIR__ . '/article-topics.php',
+            Crolord_Personal_Agent::skills(Crolord_Personal_Agent::config())
+        ) : array();
+        ?>
         <aside class="fnchat-history-panel" id="fnchat-history" hidden aria-label="历史对话"><header><div><strong>历史对话</strong></div><button type="button" class="fnchat-history-close fnchat-icon-button" aria-label="关闭历史"><?php $icon('close',18); ?></button></header><div class="fnchat-history-list"></div></aside><div class="fnchat-shell">
             <header class="fnchat-toolbar" aria-label="对话操作">
-                <div class="fnchat-tools"><button type="button" class="fnchat-history-toggle fnchat-icon-button" aria-label="历史对话" aria-expanded="false" aria-controls="fnchat-history"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2"/></svg></button>
+                <?php if ($article_topics) : ?>
+                    <div class="fnchat-article-launchers" role="group" aria-label="写作入口">
+                        <?php foreach ($article_topics as $skill => $topic) : ?>
+                            <button type="button" class="fnchat-icon-button<?php if ($skill === 'market-analyst') echo ' fnchat-stock-entry'; ?>" data-article-topic="<?php echo esc_attr($skill); ?>" aria-haspopup="dialog" aria-controls="fnchat-article-dialog" aria-label="<?php echo esc_attr($topic['title']); ?>" title="<?php echo esc_attr($topic['title']); ?>"><?php $icon($topic['icon'], 18); ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+                <div class="fnchat-tools">
+                    <button type="button" class="fnchat-history-toggle fnchat-icon-button" aria-label="历史对话" aria-expanded="false" aria-controls="fnchat-history"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg></button>
                     <button class="fnchat-export fnchat-icon-button" type="button" aria-label="导出本次对话" title="导出对话"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/></svg></button>
                     <button class="fnchat-clear fnchat-icon-button" type="button" aria-label="开启新对话" title="新对话"><?php $icon('new', 19); ?><span>新对话</span></button>
                     <button class="fnchat-lock fnchat-icon-button" type="button" aria-label="锁定这处空间" title="锁定"><?php $icon('lock', 18); ?></button>
@@ -60,44 +78,55 @@ $icon = function ($name, $size = 20) {
                     <p class="fnchat-eyebrow">一方思考的留白</p>
                     <h2>把想法，<span>放在这里。</span></h2>
                     <p class="fnchat-welcome-copy">一段文字，一张照片，或一个尚未成形的念头。</p>
-                    <div class="fnchat-prompts">
-                        <button type="button" data-prompt="请帮我把一个模糊的想法，整理成清晰的思路。"><strong>整理思绪</strong><span>让零散的念头渐渐清晰</span><?php $icon('chevron', 14); ?></button>
-                        <button type="button" data-prompt="请帮我润色一段文字，保持自然、克制、有温度。"><strong>打磨文字</strong><span>为想说的话，找到表达</span><?php $icon('chevron', 14); ?></button>
-                        <button type="button" data-prompt="请阅读我附上的资料，概括重点，再提出值得深入思考的问题。"><strong>读一份资料</strong><span>从细节里，看见新的联系</span><?php $icon('chevron', 14); ?></button>
-                    </div>
+                    <?php if ($article_topics) : ?><div class="fnchat-prompts">
+                        <?php foreach ($article_topics as $skill => $topic) : ?>
+                            <button type="button" data-article-topic="<?php echo esc_attr($skill); ?>" aria-haspopup="dialog" aria-controls="fnchat-article-dialog"><strong><?php echo esc_html($topic['label']); ?></strong><span><?php echo esc_html($topic['description']); ?></span><?php $icon('chevron', 14); ?></button>
+                        <?php endforeach; ?>
+                    </div><?php endif; ?>
                 </div>
             </div>
             <button class="fnchat-latest fnchat-icon-button" type="button" hidden aria-label="回到最新消息">↓ 最新消息</button><div class="fnchat-composer-area">
                 <div class="fnchat-connect-panel" id="fnchat-connections" hidden>
-                    <div class="fnchat-connect-heading"><strong>连接工具</strong><button class="fnchat-close-connections fnchat-icon-button" type="button" aria-label="关闭工具列表"><?php $icon('close', 16); ?></button></div>
-                    <p class="fnchat-tools-help">选中的 MCP 工具按任务自动调用。图片生成与文档导出无需在此勾选。</p>
+                    <div class="fnchat-connect-heading"><strong>MCP tools</strong><button class="fnchat-close-connections fnchat-icon-button" type="button" aria-label="关闭工具列表"><?php $icon('close', 16); ?></button></div>
+                    <p class="fnchat-tools-help">选中的 MCP 工具按任务自动调用。</p>
                     <label class="screen-reader-text" for="fnchat-tool-search">搜索工具</label><input id="fnchat-tool-search" class="fnchat-tool-search" type="search" placeholder="搜索工具名称或用途" autocomplete="off">
                     <div class="fnchat-tools-selection"><span class="fnchat-selection-count">已选 0 / 0</span><button type="button" data-tools-bulk="all">全选</button><button type="button" data-tools-bulk="none">取消全选</button></div>
                     <div class="fnchat-connect-list"></div>
-                    <button type="button" class="fnchat-refresh-connections fnchat-copy">重新检查连接</button>
                 </div>
                 <form class="fnchat-compose" enctype="multipart/form-data">
                     <div class="fnchat-attachments" aria-label="待发送附件" hidden></div>
                     <label class="screen-reader-text" for="fnchat-message">输入消息</label>
-                    <textarea id="fnchat-message" name="message" rows="1" maxlength="5000" placeholder="写下想法，或放入一份资料…" aria-describedby="fnchat-compose-status fnchat-privacy" <?php disabled(!$backend_ready); ?>></textarea>
+                    <textarea id="fnchat-message" name="message" rows="2" maxlength="5000" placeholder="把此刻的念头，留在这里…" aria-describedby="fnchat-compose-status" <?php disabled(!$backend_ready); ?>></textarea>
                     <div class="fnchat-compose-bottom">
                         <div class="fnchat-compose-actions">
                             <button class="fnchat-attach fnchat-icon-button" type="button" aria-label="添加附件" title="添加附件" <?php disabled(!$backend_ready || empty($settings['uploads_enabled'])); ?>><?php $icon('plus', 21); ?></button>
-                            <button class="fnchat-connections-toggle" type="button" aria-expanded="false" aria-controls="fnchat-connections" aria-label="连接工具"><?php $icon('tools', 16); ?><span>工具</span><small class="fnchat-tool-count" hidden>0</small></button>
+                            <button class="fnchat-connections-toggle" type="button" aria-expanded="false" aria-controls="fnchat-connections"><?php $icon('tools', 17); ?><span>MCP tools</span><small class="fnchat-tool-count" hidden>0</small></button>
                             <div class="fnchat-product fnchat-model-controls"><label><span class="screen-reader-text">模型</span><select class="fnchat-model" aria-label="模型"><option value="">读取模型…</option></select></label><label><span class="screen-reader-text">推理强度</span><select class="fnchat-effort" aria-label="推理强度"><option value="">默认强度</option></select></label></div>
                         </div>
                         <button class="fnchat-send" type="submit" aria-label="发送消息" <?php disabled(!$backend_ready); ?>><?php $icon('arrow', 20); ?></button>
                     </div>
-                    <input class="fnchat-file-input" type="file" multiple hidden accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.txt,.md,.csv,.tsv,.json,.log,.docx,.pptx,.xlsx">
+                    <input class="fnchat-file-input" type="file" multiple hidden accept=".jpg,.jpeg,.png,.webp,.gif,.svg,.pdf,.txt,.md,.csv,.tsv,.json,.log,.docx,.pptx,.xlsx">
                     <div class="fnchat-drop-label" hidden>放在这里，加入对话</div>
                 </form>
                 <p id="fnchat-compose-status" class="fnchat-form-status" role="status" aria-live="polite"></p>
                 <button class="fnchat-reauth" type="button" hidden>重新验证口令</button>
-                <div id="fnchat-privacy" class="fnchat-bottom-line"><span class="fnchat-key-hint">Enter 发送 · Shift + Enter 换行</span></div>
             </div>
         </div>
-        <div class="fnchat-preview" role="dialog" aria-modal="true" aria-label="附件预览" hidden>
-            <div class="fnchat-preview-inner"><header><strong class="fnchat-preview-title"></strong><button class="fnchat-preview-close fnchat-icon-button" type="button" aria-label="关闭预览"><?php $icon('close'); ?></button></header><div class="fnchat-preview-content"></div></div>
-        </div>
+        <dialog class="fnchat-preview" aria-labelledby="fnchat-file-preview-title">
+            <div class="fnchat-preview-inner"><header><strong id="fnchat-file-preview-title" class="fnchat-preview-title"></strong><button class="fnchat-preview-close fnchat-icon-button" type="button" aria-label="关闭预览"><?php $icon('close'); ?></button></header><div class="fnchat-preview-content"></div></div>
+        </dialog>
+        <?php if ($article_topics) : ?>
+            <?php require __DIR__ . '/article-form.php'; ?>
+        <?php endif; ?>
+        <dialog class="fnchat-article-dialog fnchat-publication-dialog" id="fnchat-publication" aria-labelledby="fnchat-publication-title">
+            <header class="fnchat-article-header"><h2 id="fnchat-publication-title">发布到 Roliyal</h2></header>
+            <p class="fnchat-publication-article" data-publication-article hidden></p>
+            <p class="fnchat-article-status" data-publication-status role="status" aria-live="polite"></p>
+            <footer class="fnchat-article-footer">
+                <button type="button" class="fnchat-copy" data-publication-close autofocus>取消</button>
+                <a class="fnchat-copy" data-publication-url target="_blank" rel="noopener noreferrer" hidden>查看已发布文章</a>
+                <button type="button" class="fnchat-article-submit" data-publication-confirm hidden>确认发布</button>
+            </footer>
+        </dialog>
     <?php endif; ?>
 </section>

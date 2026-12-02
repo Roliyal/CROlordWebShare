@@ -31,6 +31,24 @@ function fieldnotes_field_assets() {
 }
 add_action('wp_enqueue_scripts', 'fieldnotes_field_assets', 100);
 
+function fieldnotes_mobile_field_assets() {
+    $base = get_template_directory_uri() . '/assets/';
+    wp_enqueue_style('fieldnotes-mobile-fields', $base . 'css/mobile-fields.css', array(), FIELDNOTES_VERSION, '(any-pointer: coarse)');
+    wp_enqueue_script('fieldnotes-mobile-fields', $base . 'js/mobile-fields.js', array(), FIELDNOTES_VERSION, array('in_footer' => true, 'strategy' => 'defer'));
+}
+add_action('wp_enqueue_scripts', 'fieldnotes_mobile_field_assets', 115);
+add_action('admin_enqueue_scripts', 'fieldnotes_mobile_field_assets', 115);
+add_action('login_enqueue_scripts', 'fieldnotes_mobile_field_assets', 115);
+
+function fieldnotes_comment_form($args = array()) {
+    comment_form($args + array(
+        'title_reply' => __('说两句', 'crolord'),
+        'label_submit' => __('发表', 'crolord'),
+        'comment_notes_before' => '<p id="fct-email-note" class="screen-reader-text">' .
+            esc_html__('用于回复与头像，不会公开。', 'crolord') . '</p>',
+    ));
+}
+
 /** Keep desktop widget classes intact; mark only recent-content widgets for phone CSS. */
 function fieldnotes_phone_recent_widget($params) {
     if (($params[0]['id'] ?? '') !== 'journal-sidebar') return $params;

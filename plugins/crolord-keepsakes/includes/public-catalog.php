@@ -97,18 +97,23 @@ function crks_public_fetch($url, $sku, $deadline) {
     }
     return new WP_Error('crks_public_login', '暂时无法读取公开规格，可到京东商品页继续选择。');
 }
-function crks_public_catalog_fetch($product, $refresh = false) {
+function crks_public_catalog_fetch($product, $refresh = false, $batch = false) {
+    static $batch_fetched = false;
     $sku = crks_jd_sku($product['sku'] ?? '');
     if (!$sku) return new WP_Error('crks_not_jd', '此条目不是可核验的京东商品链接。');
     $source = crks_jd_product_link($product['url'] ?? '');
     if (!$source) $source = crks_jd_item_url($sku);
     if (crks_jd_sku_from_url($source) !== $sku) return new WP_Error('crks_public_mismatch', '商品编号与链接不一致，未使用其他商品的规格。');
     $key = crks_public_cache_key($product);
-    $cached = get_transient($key); $last = get_transient($key . '_checked');
-    if (is_array($cached) && (!$refresh || $last)) return !empty($cached['error']) ? new WP_Error($cached['error'], $cached['message']) : $cached;
+    $cached = get_transient($key);
+    if (is_array($cached) && (!$refresh || get_transient($key . '_checked'))) {
+        return !empty($cached['error']) ? new WP_Error($cached['error'], $cached['message']) : $cached;
+    }
+    if ($batch && $batch_fetched) return new WP_Error('crks_catalog_pending', '正在分批读取其余商品规格。');
     $lock = $key . '_lock'; $until = (int) get_option($lock);
     if ($until && $until < time()) delete_option($lock);
     if (!add_option($lock, time() + 20, '', false)) return new WP_Error('crks_public_pending', '正在读取该商品的公开规格，请稍后刷新。');
+    if ($batch) $batch_fetched = true;
     try {
         $value = new WP_Error('crks_public_network', '公开规格连接未完成，请稍后重试。');
         $deadline = microtime(true) + 14;

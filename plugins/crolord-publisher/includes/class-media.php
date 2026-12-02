@@ -83,6 +83,31 @@ final class Crolord_Publisher_Media {
     private static function attribute($html,$name) {
         if(preg_match('~\b'.preg_quote($name,'~').'\s*=\s*(["\x27])(.*?)\1~is',$html,$m)){return html_entity_decode($m[2],ENT_QUOTES,'UTF-8');}return '';
     }
+
+    public static function article_video($post) {
+        $content = (string) $post->post_content;
+        $detected = has_post_format('video', $post) || preg_match('~<video\b|\[video\b|<!-- wp:video\b~i', $content);
+        if (!$detected) { return array('detected' => false, 'id' => 0, 'cover' => 0); }
+        if (strlen($content) > 4 * 1024 * 1024) { throw new RuntimeException('请手动选择朋友圈视频和封面。'); }
+        $ids = array();
+        $pending = array_reverse(parse_blocks($content));
+        while ($pending) {
+            $block = array_pop($pending);
+            if (($block['blockName'] ?? '') === 'core/video' && !empty($block['attrs']['id'])) {
+                $ids[] = absint($block['attrs']['id']);
+            }
+            foreach (array_reverse($block['innerBlocks'] ?? array()) as $child) { $pending[] = $child; }
+        }
+        $poster = 0;
+        preg_match_all('~<video\b[^>]{0,8192}>.*?</video\s*>|\[video\b[^\]]{0,8192}\]~is', $content, $matches);
+        foreach ($matches[0] as $tag) {
+            $url = self::attribute($tag, 'src') ?: self::attribute($tag, 'mp4');
+            if ($url) { $ids[] = self::url_id($url); }
+            $poster = $poster ?: self::url_id(self::attribute($tag, 'poster'));
+        }
+        $ids = array_values(array_unique(array_filter($ids)));
+        return array('detected' => true, 'id' => count($ids) === 1 ? $ids[0] : 0, 'cover' => $poster);
+    }
     public static function discover($post,$owner=0,$maximum=9) {
         $ids=array();$seen=array();$visited=array();$unavailable=0;$blocked=0;$occurrences=0;$duplicates=0;$unique=0;$blocks_seen=0;$issues=array();$resolved=array();
         $maximum=max(1,min(9,(int)$maximum));$source='body';

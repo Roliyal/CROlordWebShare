@@ -1,0 +1,352 @@
+.crolord-market-footer {
+  --reward-ink: #1d1d1f;
+  --reward-muted: #6e6e73;
+  --reward-line: rgb(29 29 31 / 9%);
+  --reward-font: var(--crolord-font-text, "SFProPingFangSC", -apple-system, system-ui, sans-serif);
+  display: grid;
+  justify-items: center;
+  margin-block: clamp(24px, 4vw, 36px) 20px;
+  color: var(--reward-ink);
+  font-family: var(--reward-font);
+}
+
+.crolord-market-footer[hidden] { display: none; }
+
+.crolord-market-footer .crolord-market-footer-trigger,
+.crolord-market-footer .crolord-market-footer-close {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.crolord-market-footer .crolord-market-footer-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 7px;
+  border-radius: 8px;
+  color: var(--reward-muted);
+  font: 400 14px/1.3 var(--reward-font);
+  text-align: start;
+  white-space: normal;
+}
+
+.crolord-market-footer-trigger > svg { flex: none; }
+
+.crolord-market-footer-trigger > span { min-width: 0; overflow-wrap: anywhere; }
+.crolord-market-footer[data-outcome="loss"] .crolord-market-footer-trigger > span { word-break: keep-all; }
+
+.crolord-article-actions.has-market-reward {
+  justify-content: flex-start;
+  gap: 6px;
+  margin-block-start: 24px;
+}
+
+.crolord-article-actions.has-market-reward > .crolord-market-footer {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-items: start;
+  margin: 0;
+  color: inherit;
+}
+
+.crolord-article-actions.has-market-reward .crolord-market-footer-trigger { color: inherit; }
+.crolord-article-actions.has-market-reward .crolord-share-actions { margin-inline-start: auto; }
+
+.crolord-article-actions.has-market-reward :is(.crolord-action, .crolord-market-footer-trigger) > svg {
+  width: 22px;
+  height: 22px;
+}
+
+@media (max-width: 400px) {
+  .crolord-article-actions.has-market-reward { column-gap: 2px; }
+  .crolord-article-actions.has-market-reward .crolord-market-footer-trigger { padding-inline: 3px; font-size: 13px; }
+}
+
+.crolord-market-footer .crolord-market-footer-trigger:focus-visible,
+.crolord-market-footer .crolord-market-footer-close:focus-visible,
+.crolord-market-footer-copy:focus-visible {
+  outline: 2px solid var(--reward-ink);
+  outline-offset: 2px;
+}
+
+.crolord-market-footer-dialog:not([open]) { display: none; }
+
+.crolord-market-footer-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(318px, calc(100% - 24px));
+  height: fit-content;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: visible;
+  border: 1px solid var(--reward-line);
+  border-radius: 24px;
+  background: rgb(255 255 255 / 94%);
+  color: var(--reward-ink);
+  font: 400 14px/1.45 var(--reward-font);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  box-shadow: 0 14px 56px rgb(29 29 31 / 10%);
+}
+
+.crolord-market-footer[data-outcome="loss"] .crolord-market-footer-dialog { width: min(404px, calc(100% - 24px)); }
+
+.crolord-market-footer-dialog::backdrop {
+  background: rgb(250 250 252 / 36%);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+.crolord-market-footer[data-outcome="profit"] .crolord-market-footer-dialog {
+  width: min(332px, calc(100% - 36px));
+  border: 0;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 10px 32px rgb(29 29 31 / 11%);
+}
+
+.crolord-market-footer[data-outcome="profit"] .crolord-market-footer-dialog::backdrop {
+  background: rgb(29 29 31 / 11%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.crolord-market-footer-panel {
+  box-sizing: border-box;
+  max-height: calc(100vh - 34px);
+  max-height: calc(100dvh - 34px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 19px clamp(12px, 3.4vw, 16px) 20px;
+  border-radius: inherit;
+  text-align: center;
+}
+
+.crolord-market-footer[data-outcome="profit"] .crolord-market-footer-panel {
+  padding: 18px clamp(14px, 5vw, 20px) 10px;
+}
+
+.crolord-market-footer-emblem {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 0 auto 5px;
+  color: var(--reward-muted);
+}
+
+.crolord-market-footer[data-outcome="profit"] .crolord-market-footer-emblem {
+  width: 21px;
+  height: 21px;
+  margin-bottom: 7px;
+}
+
+.crolord-market-footer-panel :is(p, span, time, code, button) { font-family: var(--reward-font); }
+
+.crolord-market-footer-panel .crolord-market-footer-title {
+  margin: 0 33px 11px;
+  font-family: var(--reward-font);
+  font-size: 21px;
+  font-weight: 550;
+  line-height: 1.35;
+}
+
+.crolord-market-footer[data-outcome="profit"] .crolord-market-footer-title {
+  margin: 0 0 12px;
+  font-size: clamp(17px, 5.2vw, 20px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.crolord-market-footer .crolord-market-footer-close {
+  position: absolute;
+  z-index: 1;
+  inset: 4px 4px auto auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--reward-muted);
+}
+
+.crolord-market-footer[data-outcome="profit"] .crolord-market-footer-close { inset: 6px 6px auto auto; }
+
+.crolord-market-footer-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr));
+  gap: 8px;
+}
+
+.crolord-market-footer-code-tile {
+  display: grid;
+  box-sizing: border-box;
+  justify-self: center;
+  width: min(100%, 184px);
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 5px 5px 9px;
+  border: 1px solid rgb(29 29 31 / 6%);
+  border-radius: 14px;
+  background: #fff;
+  text-align: center;
+}
+
+.crolord-market-footer-platform {
+  color: #57575e;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.crolord-market-footer-code-tile > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0;
+  object-fit: contain;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .crolord-market-footer-dialog[open],
+  .crolord-market-footer-dialog[open]::backdrop {
+    animation: crolord-market-footer-fade 170ms ease-out both;
+  }
+}
+
+@keyframes crolord-market-footer-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.crolord-market-footer-panel .crolord-market-footer-empty {
+  margin: 0;
+  padding: 2px 0 3px;
+  color: var(--reward-muted);
+  font-size: 13px;
+}
+
+.crolord-market-footer-panel .crolord-market-footer-message {
+  margin: 0;
+  padding: 2px 0 12px;
+  color: var(--reward-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.crolord-market-footer-panel [hidden] { display: none; }
+
+.crolord-market-footer-panel .crolord-market-footer-phrase {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--reward-ink);
+  font: 500 clamp(21px, 6vw, 24px)/1.2 var(--reward-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.035em;
+  overflow-wrap: anywhere;
+}
+
+.crolord-market-footer-panel .crolord-market-footer-expiry {
+  margin: 5px 0 0;
+  color: var(--reward-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.crolord-market-footer-panel .crolord-market-footer-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 78px;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--reward-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  vertical-align: top;
+  cursor: pointer;
+}
+
+.crolord-market-footer-panel .crolord-market-footer-status:not(.screen-reader-text) {
+  margin: 0 0 5px;
+  color: var(--reward-muted);
+  font-size: 13px;
+}
+
+.crolord-market-footer-settings {
+  max-width: 800px;
+  margin-top: 32px;
+  padding-top: 10px;
+  border-top: 1px solid #dcdcde;
+}
+
+.crolord-market-footer-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.crolord-market-footer-settings-grid > fieldset {
+  min-width: 0;
+  padding: 14px 18px 18px;
+  border: 1px solid #dcdcde;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.crolord-market-footer-settings-grid legend,
+.crolord-market-footer-field-label { font-weight: 600; }
+
+.crolord-market-footer-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #646970;
+}
+
+.crolord-market-footer-preview .crolord-market-footer { margin: 0; }
+.crolord-market-footer-preview .crolord-market-footer-trigger { padding-inline: 10px; border: 1px solid var(--reward-line); }
+
+.crolord-market-footer-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.crolord-market-footer-field .regular-text { width: 100%; }
+
+.crolord-market-footer-media-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.crolord-market-footer-media-controls [hidden] { display: none; }
+.crolord-market-footer-media-controls [data-reward-file] { color: #646970; overflow-wrap: anywhere; }

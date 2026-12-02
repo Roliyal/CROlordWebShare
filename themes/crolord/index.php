@@ -35,7 +35,7 @@ else $discovery_title = __('所有记录', 'crolord');
             $discovery_index++;
         ?>
         <article class="discovery-item">
-            <a class="discovery-result" href="<?php the_permalink(); ?>" aria-labelledby="discovery-title-<?php the_ID(); ?>">
+            <a class="discovery-result" href="<?php the_permalink(); ?>" aria-labelledby="discovery-title-<?php the_ID(); ?>"<?php echo crolord_article_prefetch_attribute(); ?>>
                 <span class="discovery-media" aria-hidden="true"><?php if ($discovery_image) : echo $discovery_image; else : ?><span class="discovery-number"><?php echo esc_html(str_pad((string) $discovery_index, 2, '0', STR_PAD_LEFT)); ?></span><?php endif; ?></span>
                 <div class="discovery-copy">
                     <time datetime="<?php echo esc_attr(get_the_date('c')); ?>"><?php echo esc_html(get_the_date('Y年n月j日')); ?></time>

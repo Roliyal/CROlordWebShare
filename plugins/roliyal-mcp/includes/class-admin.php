@@ -50,16 +50,18 @@ final class Roliyal_MCP_Admin {
     public static function page($secret = '') {
         if (!current_user_can('manage_options')) { return; }
         $url = Roliyal_MCP_Server::endpoint();
+        $records = Roliyal_MCP_Server::tokens();
+        $now = time();
         $fallback = set_url_scheme(add_query_arg('rest_route', Roliyal_MCP_Server::ROUTE, home_url('/')), 'https');
         $json = wp_json_encode(array('mcpServers' => array('roliyal' => array('url' => $url, 'headers' => array('Authorization' => 'Bearer REPLACE_WITH_MCP_TOKEN')))), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         $toml = '[mcp_servers.roliyal]' . "\n" . 'url = "' . str_replace('"', '\\"', $url) . '"' . "\n" . 'http_headers = { "Authorization" = "Bearer REPLACE_WITH_MCP_TOKEN" }';
         ?>
         <div class="wrap rlm-wrap">
-            <header class="rlm-header"><span class="rlm-eyebrow">WORDPRESS · MCP</span><h1>Roliyal MCP</h1><p>让 Echoes 与你的创作空间相连。</p></header>
+            <header class="rlm-header"><h1>Roliyal MCP</h1></header>
             <?php if (!is_ssl()) : ?><div class="notice notice-warning inline"><p>当前后台尚未被 WordPress 识别为 HTTPS。远程 MCP 会拒绝 HTTP 请求；请先修复 HTTPS 入口及代理协议头。</p></div><?php endif; ?>
-            <section class="rlm-card"><div class="rlm-section-head"><h2>连接地址</h2><span class="rlm-pill">Streamable HTTP</span></div>
+            <section class="rlm-card"><h2>连接地址</h2>
                 <label class="rlm-label" for="rlm-endpoint">MCP URL</label><div class="rlm-copy-row"><input id="rlm-endpoint" class="regular-text code" type="text" readonly value="<?php echo esc_attr($url); ?>"><button class="button" type="button" data-rlm-copy="rlm-endpoint">复制</button></div>
-                <p class="description">这是供 MCP 客户端使用的 POST 接口，浏览器直接打开显示 401 或 405 属于正常情况。</p>
+                <p class="description">传输方式为 Streamable HTTP。</p>
                 <details><summary>固定链接不可用时的备用地址</summary><p class="rlm-code"><?php echo esc_html($fallback); ?></p></details>
             </section>
             <div class="rlm-grid"><section class="rlm-card"><h2>创建 Echoes 连接</h2>
@@ -88,9 +90,9 @@ final class Roliyal_MCP_Admin {
                 <details><summary>Echoes / Codex 使用 TOML 配置时</summary><div class="rlm-copy-row"><textarea id="rlm-toml" class="code" rows="4" readonly><?php echo esc_textarea($toml); ?></textarea><button class="button" type="button" data-rlm-copy="rlm-toml">复制</button></div></details>
                 <p class="description">将 REPLACE_WITH_MCP_TOKEN 替换为本站生成的密钥。保存后在 Echoes 中启用此服务器，并开启一段新对话，让模型重新发现工具。</p>
             </section>
-            <section class="rlm-card"><h2>有效连接</h2><div class="rlm-table-scroll"><table class="widefat striped"><thead><tr><th>名称</th><th>权限</th><th>创建于</th><th>到期</th><th>操作</th></tr></thead><tbody>
-                <?php foreach (Roliyal_MCP_Server::tokens() as $id => $r) : ?><tr><td><?php echo esc_html($r['label']); ?></td><td><?php echo esc_html(Roliyal_MCP_Scopes::labels($r)); ?></td><td><?php echo esc_html(wp_date('Y-m-d', $r['created'])); ?></td><td><?php echo !empty($r['permanent']) && (int) $r['expires'] === 0 ? '永久' : esc_html(wp_date('Y-m-d', $r['expires'])); echo Roliyal_MCP_Server::token_active($r) ? '' : ' · 已过期'; ?></td><td><?php self::form_start('revoke'); ?><input type="hidden" name="token_id" value="<?php echo esc_attr($id); ?>"><button class="button" type="submit">撤销</button></form></td></tr><?php endforeach; ?>
-                <?php if (!Roliyal_MCP_Server::tokens()) : ?><tr><td colspan="5">尚未创建连接。</td></tr><?php endif; ?>
+            <section class="rlm-card"><h2>连接记录</h2><div class="rlm-table-scroll"><table class="widefat striped"><thead><tr><th>名称</th><th>权限</th><th>创建于</th><th>到期</th><th>操作</th></tr></thead><tbody>
+                <?php foreach ($records as $id => $r) : ?><tr><td><?php echo esc_html($r['label']); ?></td><td><?php echo esc_html(Roliyal_MCP_Scopes::labels($r)); ?></td><td><?php echo esc_html(wp_date('Y-m-d', $r['created'])); ?></td><td><?php echo !empty($r['permanent']) && (int) $r['expires'] === 0 ? '永久' : esc_html(wp_date('Y-m-d', $r['expires'])); echo Roliyal_MCP_Server::token_active($r, $now) ? '' : ' · 已过期'; ?></td><td><?php self::form_start('revoke'); ?><input type="hidden" name="token_id" value="<?php echo esc_attr($id); ?>"><button class="button" type="submit">撤销</button></form></td></tr><?php endforeach; ?>
+                <?php if (!$records) : ?><tr><td colspan="5">尚未创建连接。</td></tr><?php endif; ?>
             </tbody></table></div></section>
             
         </div>

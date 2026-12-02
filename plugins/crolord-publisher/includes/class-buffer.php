@@ -321,12 +321,16 @@ final class Crolord_Publisher_Buffer {
     }
     public static function render() {
         $config=self::config();$key='crolord_publisher_buffer_notice_'.get_current_user_id();$notice=get_transient($key);delete_transient($key);
-        if($notice)echo '<p role="status" class="cp-oauth-notice">'.esc_html($notice).'</p>';
-        echo '<section class="cp-buffer"><h2>X</h2><p>先在 <a href="https://buffer.com/" target="_blank" rel="noopener noreferrer">Buffer</a> 连接 X，再从 <a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener noreferrer">Settings → API</a> 创建 Key。</p><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="crolord_publisher_buffer">';
+        $connected = !empty($config['key']) && !empty($config['channel_id']);
+        echo '<section class="cp-buffer cp-platform-card"><h2>X</h2><p class="cp-platform-account">' . ($connected ? '已通过 Buffer 连接' : '尚未连接 X') . '</p>';
+        echo '<form class="cp-platform-summary cp-buffer-fields" id="cp-buffer-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="crolord_publisher_buffer">';
         wp_nonce_field('cp_buffer');
-        echo '<label>Buffer API Key<input name="cp_buffer_key" type="password" autocomplete="new-password" value="" placeholder="'.(!empty($config['key'])?'已加密保存；留空保持':'仅在自己的后台填写').'" class="cp-buffer-key"></label><button type="button" class="button cp-buffer-load">读取已连接的 X 账号</button><label>X 账号<select name="cp_buffer_channel" class="cp-buffer-channel">';
+        echo '<label>Buffer API Key<input name="cp_buffer_key" type="password" autocomplete="new-password" value="" placeholder="'.(!empty($config['key'])?'已保存，留空沿用':'Buffer API Key').'" class="cp-buffer-key"></label><label>X 账号<select name="cp_buffer_channel" class="cp-buffer-channel">';
         if(!empty($config['channel_id']))echo '<option value="'.esc_attr($config['channel_id']).'">'.esc_html($config['name'].' · UID '.$config['uid']).'</option>';else echo '<option value="">请先读取账号</option>';
-        echo '</select></label><p class="cp-buffer-result" role="status"></p>';
-        submit_button('保存并使用 Buffer','secondary');echo '</form></section>';
+        echo '</select></label></form>';
+        echo '<div class="cp-platform-actions"><button type="button" class="button cp-buffer-load">读取 X 账号</button><button type="submit" form="cp-buffer-form" class="button button-primary">保存连接</button></div>';
+        echo '<div class="cp-platform-details"><p class="cp-buffer-result" role="status"></p>';
+        if ($notice) { echo '<p role="status" class="cp-account-notice">' . esc_html($notice) . '</p>'; }
+        echo '<p>在 <a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener noreferrer">Buffer 设置</a>创建 API Key。</p></div></section>';
     }
 }

@@ -2,7 +2,7 @@
  
 if (!defined('ABSPATH')) { exit; }
 
-define('FIELDNOTES_VERSION', '2.4.97');
+define('FIELDNOTES_VERSION', '2.4.228');
 
 require_once get_template_directory() . '/inc/performance.php';
 require_once get_template_directory() . '/inc/typography.php';
@@ -10,17 +10,21 @@ require_once get_template_directory() . '/inc/editorial.php';
 require_once get_template_directory() . '/inc/profile.php';
 require_once get_template_directory() . '/inc/poetic.php';
 require_once get_template_directory() . '/inc/collections.php';
+require_once get_template_directory() . '/inc/market-feed.php';
 require_once get_template_directory() . '/inc/market.php';
 require_once get_template_directory() . '/inc/intraday.php';
 require_once get_template_directory() . '/inc/market-live.php';
+require_once get_template_directory() . '/inc/article-holdings.php';
 require_once get_template_directory() . '/inc/keepsakes.php';
 require_once get_template_directory() . '/inc/catalog.php';
 require_once get_template_directory() . '/inc/motion.php';
 require_once get_template_directory() . '/inc/ui.php';
+require_once get_template_directory() . '/inc/class-crolord-comment-walker.php';
 require_once get_template_directory() . '/inc/branding.php';
 require_once get_template_directory() . '/inc/article-actions.php';
 require_once get_template_directory() . '/inc/wechat-share.php';
 require_once get_template_directory() . '/inc/rooms.php';
+require_once get_template_directory() . '/inc/section-support.php';
 
 function fieldnotes_setup() {
     load_theme_textdomain('crolord', get_template_directory() . '/languages');
@@ -86,11 +90,10 @@ function fieldnotes_register_content_types() {
 add_action('init', 'fieldnotes_register_content_types');
 
 function fieldnotes_customize_register($wp_customize) {
-    $wp_customize->add_section('fieldnotes_options', array('title' => __('博客简介与公告', 'crolord'), 'priority' => 35));
+    $wp_customize->add_section('fieldnotes_options', array('title' => __('站点公告', 'crolord'), 'priority' => 35));
     $settings = array(
         'fieldnotes_notice' => array(__('顶部公告内容', 'crolord'), ''),
         'fieldnotes_notice_url' => array(__('公告链接地址', 'crolord'), ''),
-        'fieldnotes_profile' => array(__('个人自述', 'crolord'), ''),
     );
     foreach ($settings as $id => $details) {
         $wp_customize->add_setting($id, array('default' => $details[1], 'sanitize_callback' => 'sanitize_text_field'));
@@ -129,6 +132,13 @@ function fieldnotes_ajax_load_more() {
 add_action('wp_ajax_fieldnotes_load_more', 'fieldnotes_ajax_load_more');
 add_action('wp_ajax_nopriv_fieldnotes_load_more', 'fieldnotes_ajax_load_more');
 
+function fieldnotes_article_card_image($post, $size, $attributes) {
+    $post = get_post($post);
+    if (!$post || $post->post_password !== '') return '';
+    $featured = get_the_post_thumbnail($post, $size, $attributes);
+    return $featured ?: apply_filters('fieldnotes_article_card_image', '', $post, $size, $attributes);
+}
+
 function fieldnotes_demo_image($post_id = 0, $category_slug = null) {
     $post_id = $post_id ? absint($post_id) : get_the_ID();
     $saved = get_post_meta($post_id, '_fn_boughs_170_image', true);
@@ -153,31 +163,6 @@ function fieldnotes_demo_image($post_id = 0, $category_slug = null) {
     return get_template_directory_uri() . '/assets/photos/' . $choices[$index];
 }
 
-function fieldnotes_topic_image($slug) {
-    $slug = sanitize_title($slug);
-    $images = array(
-        'footprint' => array('kyoto-rain.webp', 'coast-dawn.webp', 'paris-rain.webp'),
-        'getaway' => array('coast-dawn.webp', 'kyoto-rain.webp', 'paris-rain.webp'),
-        'cities' => array('paris-rain.webp', 'kyoto-rain.webp', 'coast-dawn.webp'),
-        'small-pleasures' => array('coast-dawn.webp', 'studio-notes.webp'),
-        'lifestyle' => array('coast-dawn.webp', 'studio-notes.webp'),
-        'life-style' => array('coast-dawn.webp', 'studio-notes.webp'),
-        'personal' => array('studio-notes.webp', 'kyoto-rain.webp'),
-        'workspace' => array('studio-notes.webp', 'paris-rain.webp'),
-        'gear' => array('studio-notes.webp', 'coast-dawn.webp'),
-        'minimalism' => array('studio-notes.webp'),
-        'long-termism' => array('studio-notes.webp', 'paris-rain.webp'),
-        'reviews' => array('studio-notes.webp', 'paris-rain.webp'),
-        'things-i-buy' => array('studio-notes.webp', 'coast-dawn.webp'),
-        'wordpress-themes' => array('studio-notes.webp', 'paris-rain.webp'),
-        'wordpress-plugins' => array('studio-notes.webp'),
-        'notes' => array('studio-notes.webp', 'kyoto-rain.webp'),
-    );
-    $choices = isset($images[$slug]) ? $images[$slug] : array('kyoto-rain.webp', 'paris-rain.webp', 'coast-dawn.webp', 'studio-notes.webp');
-    $index = hexdec(substr(md5($slug), 0, 4)) % count($choices);
-    return get_template_directory_uri() . '/assets/photos/' . $choices[$index];
-}
-
 function fieldnotes_fave_image($post_id) {
     $post_id = absint($post_id);
     $image = get_the_post_thumbnail_url($post_id, 'medium_large');
@@ -199,14 +184,6 @@ function fieldnotes_market_guest_registration($value) {
 }
 add_filter('pre_option_comment_registration', 'fieldnotes_market_guest_registration');
 
-function crolord_install_sample_content() {
-    if (!current_user_can('publish_posts') || wp_doing_ajax()) return;
-    if (get_option('fieldnotes_samples_200_done') && get_option('crolord_samples_210_done')) return;
-    require_once get_template_directory() . '/inc/samples.php';
-    fieldnotes_samples_install();
-    crolord_samples_install_210();
-}
-add_action('admin_init', 'crolord_install_sample_content', 60);
 if (is_admin() || ($GLOBALS['pagenow'] ?? '') === 'wp-login.php') require_once get_template_directory() . '/inc/admin.php';
 
 
@@ -220,21 +197,31 @@ function crolord_architecture_svg($post_id) {
     $post = get_post($post_id);
     if (!$post || post_password_required($post)) return '';
     if (!preg_match('/<!-- crolord-architecture:start -->(.*?)<!-- crolord-architecture:end -->/s', $post->post_content, $match)) return '';
-    $raw = trim($match[1]);
+    $cache[$post_id] = crolord_architecture_clean(trim($match[1]));
+    return $cache[$post_id];
+}
+
+function crolord_architecture_clean($raw) {
     if (strlen($raw) > 1000000 || strpos($raw, '<svg ') !== 0) return '';
-    $shape = array('fill' => true, 'stroke' => true, 'stroke-width' => true, 'stroke-linecap' => true, 'stroke-linejoin' => true, 'stroke-dasharray' => true, 'transform' => true, 'opacity' => true, 'aria-hidden' => true);
+    $shape = array('fill' => true, 'fill-rule' => true, 'stroke' => true, 'stroke-width' => true, 'stroke-linecap' => true, 'stroke-linejoin' => true, 'stroke-dasharray' => true, 'transform' => true, 'opacity' => true, 'aria-hidden' => true);
+    $label = array('x' => true, 'y' => true, 'dx' => true, 'dy' => true, 'text-anchor' => true, 'dominant-baseline' => true,
+        'font-family' => true, 'font-size' => true, 'font-weight' => true);
     $allowed = array(
         'svg' => array('xmlns' => true, 'width' => true, 'height' => true, 'viewbox' => true, 'preserveaspectratio' => true, 'class' => true, 'role' => true, 'aria-label' => true),
         'g' => $shape,
         'path' => array_merge($shape, array('d' => true)),
         'rect' => array_merge($shape, array('x' => true, 'y' => true, 'width' => true, 'height' => true, 'rx' => true)),
+        'line' => array_merge($shape, array('x1' => true, 'x2' => true, 'y1' => true, 'y2' => true)),
+        'circle' => array_merge($shape, array('cx' => true, 'cy' => true, 'r' => true)),
+        'ellipse' => array_merge($shape, array('cx' => true, 'cy' => true, 'rx' => true, 'ry' => true)),
         'polyline' => array_merge($shape, array('points' => true)),
         'polygon' => array_merge($shape, array('points' => true)),
+        'text' => array_merge($shape, $label),
+        'tspan' => array_merge($shape, $label),
         'title' => array(),
         'desc' => array(),
     );
-    $cache[$post_id] = wp_kses($raw, $allowed);
-    return $cache[$post_id];
+    return wp_kses($raw, $allowed);
 }
 function crolord_architecture_thumbnail($html, $post_id) {
     if (is_admin() || is_feed()) return $html;
@@ -252,7 +239,9 @@ function crolord_architecture_hide_source($content) {
 }
 add_filter('the_content', 'crolord_architecture_hide_source', 8);
 function crolord_architecture_assets() {
-    if (is_admin() || !is_singular('post') || crolord_architecture_svg(get_queried_object_id()) === '') return;
+    if (is_admin() || !is_singular('post')) return;
+    $post = get_queried_object();
+    if (crolord_architecture_svg($post->ID) === '' && !(shortcode_exists('roliyal_diagram') && has_shortcode($post->post_content, 'roliyal_diagram'))) return;
     wp_add_inline_style('fieldnotes-style', <<<'CROLORD_ARCHITECTURE_CSS'
 /* Architecture covers stay vector from the card to the full-screen preview. */
 svg.crolord-architecture-vector{display:block;width:100%;height:100%;max-width:none;max-height:none;overflow:visible;isolation:isolate}
@@ -261,7 +250,7 @@ svg.crolord-architecture-vector{display:block;width:100%;height:100%;max-width:n
 body .reading-entry:has(.boughs-guide) .reading-cover:has(>svg.crolord-architecture-vector){display:block!important;width:100%!important;aspect-ratio:5/3!important;margin:0 0 34px!important;padding:0!important;border:0!important;border-radius:0!important;background:#fff!important;box-shadow:none!important;overflow:hidden!important}
 .crolord-architecture-trigger{cursor:zoom-in!important;line-height:0}
 .crolord-architecture-trigger:focus-visible{outline:2px solid #6d8cbd;outline-offset:4px}
-dialog.crolord-architecture-viewer{position:fixed;inset:0;width:min(1440px,calc(100vw - 40px));height:min(950px,calc(100dvh - 40px));max-width:none;max-height:none;margin:auto;padding:0;border:0;border-radius:14px;background:#fff;color:#1d1d1f;box-shadow:0 28px 90px #0003;overflow:hidden;font-family:var(--crolord-font-text,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif)}
+dialog.crolord-architecture-viewer{position:fixed;inset:0;width:min(1440px,calc(100vw - 40px));height:min(950px,calc(100dvh - 40px));max-width:none;max-height:none;margin:auto;padding:0;border:0;border-radius:14px;background:#fff;color:#1d1d1f;box-shadow:0 28px 90px #0003;overflow:hidden;font-family:var(--crolord-font-text,system-ui)}
 .crolord-architecture-viewer::backdrop{background:#111827b8;backdrop-filter:blur(6px)}
 .crolord-architecture-toolbar{position:absolute;z-index:2;inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;height:64px;padding:12px 20px;background:#fffffff2;border-bottom:1px solid #f0f1f3;line-height:1.4}
 .crolord-architecture-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:500;color:#545963}
@@ -433,7 +422,9 @@ function crolord_boughs_guide_bundle($post_id) {
     });
 }
 function crolord_boughs_guide_assets() {
-    if (is_admin() || is_feed() || !is_singular('post') || !crolord_boughs_guide_bundle(get_queried_object_id())) return;
+    if (is_admin() || is_feed() || !is_singular('post')) return;
+    $post = get_queried_object();
+    if (!crolord_boughs_guide_bundle($post->ID) && !preg_match('/\bclass="[^"]*\bboughs-guide\b/', $post->post_content)) return;
     $base = get_template_directory_uri();
     wp_enqueue_style('fieldnotes-boughs-guide', $base . '/assets/css/boughs-guide.css', array('fieldnotes-editorial'), FIELDNOTES_VERSION);
     wp_enqueue_script('fieldnotes-boughs-guide', $base . '/assets/js/boughs-guide.js', array('fieldnotes-editorial'), FIELDNOTES_VERSION, true);

@@ -8,14 +8,15 @@ final class Crolord_SEO_Verification {
 
     public static function fingerprint($url, $settings = null) {
         $s = $settings ?: Crolord_SEO_Core::settings(); $id = url_to_postid($url); $p = $id ? get_post($id) : null;
-        $value = array('site'=>$s['site_name'],'home'=>Crolord_SEO_Core::home_info($s),'logo'=>Crolord_SEO_Core::image($s));
+        $value = array('site'=>$s['site_name'],'home'=>Crolord_SEO_Core::home_info($s),
+            'logo'=>Crolord_SEO_Core::logo_image($s)['url'] ?? '', 'icon'=>Crolord_SEO_Core::search_icon($s)['url'] ?? '',
+            'share'=>Crolord_SEO_Core::image($s));
         if ($p) $value['post'] = array($p->post_title,$p->post_excerpt,$p->post_content,get_post_meta($id,Crolord_SEO_Core::META,true),get_post_thumbnail_id($id));
         foreach (Crolord_SEO_Core::sections($s) as $row) if (untrailingslashit($row['url']) === untrailingslashit($url)) {
             $d = Crolord_SEO_Editorial::describe($row,$s); $value['section'] = array($d['title'],$d['description'],$d['keywords']);
         }
         if (untrailingslashit($url) === untrailingslashit(home_url('/'))) {
             $value['navigation'] = array(); foreach (Crolord_SEO_Core::sections($s) as $row) { $d = Crolord_SEO_Editorial::describe($row,$s); $value['navigation'][] = array($row['url'],$row['name'],$d['title'],$d['description']); }
-            $value['latest'] = array(); for($page=1,$pages=max(1,(int)ceil(Crolord_SEO_Discovery::total()/300));$page<=$pages;$page++) foreach(Crolord_SEO_Discovery::posts($page)as$post) if (Crolord_SEO_Core::public_post($post)) $value['latest'][] = array($post->ID,$post->post_title,$post->post_excerpt,hash('sha256',$post->post_content),get_post_thumbnail_id($post->ID));
         }
         return hash('sha256',wp_json_encode($value));
     }

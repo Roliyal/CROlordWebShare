@@ -8,8 +8,8 @@
 </head>
 <body <?php body_class(); ?>>
 <?php wp_body_open(); ?>
-<a class="skip-link screen-reader-text" href="#main-content"><?php esc_html_e('跳转到正文', 'crolord'); ?></a>
-<div class="crolord-site-identity"><?php crolord_site_logo(); ?></div>
+<a class="skip-link screen-reader-text" href="#main-content"><span data-nosnippet><?php esc_html_e('跳转到正文', 'crolord'); ?></span></a>
+<div class="crolord-site-identity" data-nosnippet><?php crolord_site_logo(); ?></div>
 <?php if (fieldnotes_logo_only_header()) : ?>
 <div class="article-logo-only" aria-hidden="true"></div>
 <?php get_template_part('template-parts/mobile-navigation'); ?>

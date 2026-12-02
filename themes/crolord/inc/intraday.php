@@ -25,9 +25,9 @@ function fieldnotes_market_minute_rows($rows, $date) {
     return array('date' => $day, 'points' => $points);
 }
 
-function fieldnotes_market_intraday_provider($symbol) {
+function fieldnotes_market_intraday_tencent($symbol) {
     $url = add_query_arg('code', $symbol['tencent'], 'https://web.ifzq.gtimg.cn/appstock/app/minute/query');
-    $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 0, 'sslverify' => true, 'limit_response_size' => 1048576, 'headers' => array('Accept' => 'application/json', 'User-Agent' => 'Mozilla/5.0')));
+    $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 0, 'sslverify' => true, 'limit_response_size' => 1048576, 'headers' => array('Accept' => 'application/json', 'User-Agent' => 'Mozilla/5.0')));
     if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) return new WP_Error('minute_unavailable', '暂时无法读取分时数据，请稍后重试。');
     $json = json_decode(wp_remote_retrieve_body($response), true);
     if (!is_array($json)) return new WP_Error('invalid_minutes', '分时服务没有返回有效数据。');
@@ -40,6 +40,11 @@ function fieldnotes_market_intraday_provider($symbol) {
     if (is_wp_error($series)) return $series;
     $previous = isset($quote[4]) && is_numeric($quote[4]) && is_finite((float) $quote[4]) && (float) $quote[4] > 0 ? (float) $quote[4] : null;
     return array('symbol' => $symbol['canonical'], 'name' => sanitize_text_field(is_string($quote[1] ?? null) ? $quote[1] : $symbol['canonical']), 'exchange' => $symbol['exchange'], 'period' => 'minute', 'adjust' => 'none', 'date' => $series['date'], 'points' => $series['points'], 'previous_close' => $previous, 'source' => '腾讯证券', 'fetched_at' => time(), 'stale' => false);
+}
+
+function fieldnotes_market_intraday_provider($symbol) {
+    $result = fieldnotes_market_intraday_tencent($symbol);
+    return is_wp_error($result) ? fieldnotes_market_intraday_eastmoney($symbol) : $result;
 }
 
 function fieldnotes_market_intraday_series($symbol) {
@@ -59,8 +64,16 @@ function fieldnotes_market_intraday_series($symbol) {
     }
     try {
         $result = fieldnotes_market_intraday_provider($symbol);
-        if (!is_wp_error($result)) { set_transient($key, $result, DAY_IN_SECONDS); return $result; }
-        if (is_array($cached) && ($cached['fetched_at'] ?? 0) >= time() - DAY_IN_SECONDS) { $cached['stale'] = true; return $cached; }
+        if (!is_wp_error($result)) {
+            $last_cached = is_array($cached) ? end($cached['points']) : null;
+            $last_new = end($result['points']);
+            if (($cached['date'] ?? '') . ($last_cached['time'] ?? '') <= $result['date'] . $last_new['time']) {
+                set_transient($key, $result, 3 * DAY_IN_SECONDS);
+                return $result;
+            }
+            $result = new WP_Error('minute_older', '行情服务尚未返回比缓存更新的分时。');
+        }
+        if (is_array($cached) && ($cached['fetched_at'] ?? 0) >= time() - 3 * DAY_IN_SECONDS) { $cached['stale'] = true; return $cached; }
         return $result;
     } finally { delete_option($lock); }
 }

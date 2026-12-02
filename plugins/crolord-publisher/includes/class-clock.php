@@ -34,10 +34,14 @@ final class Crolord_Publisher_Clock {
         $next = array(); $table = Crolord_Publisher_Store::table();
         $value = $wpdb->get_var("SELECT MIN(available) FROM $table WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state IN ('queued','scheduled','external_pending')");
         if ($value !== null) { $next[] = max(time(), (int) $value); }
+        $expiry = Crolord_Publisher_Store::next_expiry();
+        if ($expiry) { $next[] = max(time(), $expiry); }
         $stale = $wpdb->get_var("SELECT MIN(touched) FROM $table WHERE runner='php' AND " . Crolord_Publisher_Store::platform_sql() . " AND state IN ('running','publishing')");
         if ($stale !== null) { $next[] = max(time(), (int) $stale + 301); }
         $future = $wpdb->get_var("SELECT MIN(post_date_gmt) FROM $wpdb->posts WHERE post_type='post' AND post_status='future'");
         if ($future) { $next[] = max(time(), (int) strtotime($future . ' UTC')); }
+        $weibo = Crolord_Publisher_Weibo_Session::next_keepalive();
+        if ($weibo) { $next[] = max(time() + 15, $weibo); }
         foreach ((array) _get_cron_array() as $timestamp => $events) {
             foreach (array('crolord_publisher_slug', 'crolord_publisher_prepare', 'crolord_publisher_xhs_resume') as $hook) {
                 if (!empty($events[$hook])) { $next[] = max(time(), (int) $timestamp); }
@@ -86,6 +90,7 @@ final class Crolord_Publisher_Clock {
             }
         }
         Crolord_Publisher::tick();
+        Crolord_Publisher_Weibo_Session::keepalive();
         $next = self::next_due();
         update_option('crolord_publisher_clock', array('enabled' => true, 'next_due' => $next, 'last_ok' => time(), 'failures' => 0), false);
         self::$dirty = false;

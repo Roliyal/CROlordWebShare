@@ -9,8 +9,7 @@
   function icon(name) {
     var paths = {
       arrow: 'M6 18 18 6M6 6h12v12',
-      landscape: 'M3 18h18M4 16l5-6 4 4 3-3 4 5M15 5h.01',
-      search: 'm16 16 5 5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0'
+      landscape: 'M3 18h18M4 16l5-6 4 4 3-3 4 5M15 5h.01'
     };
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
@@ -165,33 +164,67 @@
       if (!p || !/^\d+$/.test(String(p.id)) || seen.has(String(p.id)) || !Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat)>90 || Math.abs(p.lng)>180) return false;
       seen.add(String(p.id)); return true;
     }).map(function (p) {
-      var point = Object.assign({},p,{title:String(p.title||''),country:String(p.country||''),year:String(p.year||''),description:String(p.description||''),stories:(p.stories||[]).filter(function(s){return s&&safeURL(s.url);}).map(function(s){return {title:String(s.title||''),url:safeURL(s.url)};})});
+      var stories = [];
+      (p.stories || []).forEach(function (story) {
+        var url = story && safeURL(story.url);
+        if (url) stories.push({title: String(story.title || ''), url: url});
+      });
+      var point = Object.assign({}, p, {title: String(p.title || ''), country: String(p.country || ''),
+        year: String(p.year || ''), description: String(p.description || ''), stories: stories});
       point.searchText = [point.title,point.country,point.year,point.description].concat(point.stories.map(function(s){return s.title;})).join(' ').toLocaleLowerCase();
       point.region = locateRegion(point); return point;
     }).sort(function(a,b){return b.year.localeCompare(a.year,undefined,{numeric:true})||a.title.localeCompare(b.title);});
     var byId = new Map(points.map(function(p){return [String(p.id),p];}));
-    var country = wrapper.querySelector('.fntm-filter-country'), year = wrapper.querySelector('.fntm-filter-year'), search = wrapper.querySelector('.fntm-search'), list = wrapper.querySelector('.fntm-place-list'), count = wrapper.querySelector('.fntm-map-count');
-    var status = wrapper.querySelector('.fntm-map-status'), statusText = wrapper.querySelector('.fntm-map-status-text'), retry = wrapper.querySelector('.fntm-tile-retry'), browse = wrapper.querySelector('.fntm-browse-places'), reset = wrapper.querySelector('.fntm-map-reset'), detail = wrapper.querySelector('.fntm-detail-toggle'), regionCount = wrapper.querySelector('.fntm-region-count');
+    var search = wrapper.querySelector('.fntm-search'), list = wrapper.querySelector('.fntm-place-list');
+    var status = wrapper.querySelector('.fntm-map-status'), statusText = wrapper.querySelector('.fntm-map-status-text'), browse = wrapper.querySelector('.fntm-browse-places');
     var map = null, markers = new Map(), shown = new Set(), markerLayer = null, countries = null, cityLayer = null, cityCache = new Map(), citiesShown = new Map(), cards = new Map(), nameLayer = null, focusMarker = null;
-    var osmCredit=wrapper.querySelector('[data-map-osm-credit]'),detailCredit=wrapper.querySelector('[data-map-detail-credit]'),mapboxLogo=null,hasBoundaries=points.some(function(p){return !!p.boundary;});
-    var visible = points, visibleIds = new Set(), activeId = '', previousActive = '', offset = 0, pageSize = 40, epoch = 0, searchTimer, resizeFrame, boundaryFrame, tileTimer, tiles = null, detailed = false;
+    var visible = points, visibleIds = new Set(), activeId = '', previousActive = '', offset = 0, pageSize = 40, epoch = 0, searchTimer, resizeFrame, boundaryFrame;
     var center = settings.center || config.center || [23,12], zoom = Number(settings.zoom || config.zoom || 2), reduced = !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    var indexPanel=wrapper.querySelector('.fntm-map-places'),indexToggle=wrapper.querySelector('.fntm-index-toggle'),indexTimer=0,indexEnabled=false,indexOpen=false,indexHovered=false,indexKeyboard=false;
-    function indexFocused(){return indexKeyboard&&(indexPanel.contains(document.activeElement)||indexToggle===document.activeElement);}
-    function setIndex(open,restore){
-      if(!indexEnabled)return;clearTimeout(indexTimer);
-      if(!open&&indexPanel.contains(document.activeElement)){if(!restore&&indexFocused())return;indexToggle.focus({preventScroll:true});}
-      indexOpen=open;wrapper.dataset.indexOpen=String(open);indexPanel.inert=!open;indexPanel.setAttribute('aria-hidden',String(!open));
-      indexToggle.setAttribute('aria-expanded',String(open));var label=open?'收起足迹索引':'展开足迹索引';indexToggle.setAttribute('aria-label',label);indexToggle.title=label;
+    var indexPanel=wrapper.querySelector('.fntm-map-places'),indexToggle=wrapper.querySelector('.fntm-index-toggle'),indexTimer=0,indexEnabled=false,indexOpen=false,indexHovered=false,indexKeyboard=false,indexDirty=true;
+    function indexFocused(){return indexKeyboard&&indexPanel.contains(document.activeElement);}
+    function syncIndexToggle() {
+      if (indexEnabled) indexToggle.hidden = indexOpen || !detailPanel.hidden;
+    }
+    function setIndex(open, restore) {
+      if (!indexEnabled) return;
+      clearTimeout(indexTimer);
+      open = open && detailPanel.hidden;
+      var focused = document.activeElement;
+      var leavingPanel = !open && indexPanel.contains(focused);
+      if (leavingPanel && !restore && indexFocused()) return;
+
+      indexOpen = open;
+      wrapper.dataset.indexOpen = String(open);
+      indexToggle.setAttribute('aria-expanded', String(open));
+      if (open && indexDirty) renderList();
+      syncIndexToggle();
+      if (leavingPanel || (!detailPanel.hidden && focused === indexToggle)) {
+        (detailPanel.hidden ? indexToggle : detailClose).focus({preventScroll:true});
+      }
+      indexPanel.inert = !open;
+      indexPanel.setAttribute('aria-hidden', String(!open));
+      if (open && focused === indexToggle) indexPanel.focus({preventScroll:true});
     }
     function hideIndexLater(delay){clearTimeout(indexTimer);if(!indexEnabled||!indexOpen)return;indexTimer=setTimeout(function(){if(!indexHovered&&!indexFocused())setIndex(false);},delay);}
     function prepareIndex(){
-      if(!map||!indexPanel||!indexToggle)return;indexEnabled=true;wrapper.classList.add('has-index-drawer');indexToggle.hidden=false;
+      if(!map||!indexPanel||!indexToggle)return;indexEnabled=true;wrapper.classList.add('has-index-drawer');
+      indexPanel.tabIndex = -1;
       setIndex(false);
-      indexToggle.addEventListener('click',function(){setIndex(!indexOpen,true);});
-      [indexPanel,indexToggle].forEach(function(target){target.addEventListener('pointerenter',function(event){if(event.pointerType==='touch')return;indexHovered=true;clearTimeout(indexTimer);});target.addEventListener('pointerleave',function(event){if(event.pointerType==='touch')return;indexHovered=false;hideIndexLater(900);});target.addEventListener('focusin',function(){clearTimeout(indexTimer);});target.addEventListener('focusout',function(){hideIndexLater(900);});});
+      indexToggle.addEventListener('click',function(){setIndex(true,true);});
+      indexPanel.addEventListener('pointerenter', function (event) {
+        if (event.pointerType === 'touch') return;
+        indexHovered = true;
+        clearTimeout(indexTimer);
+      });
+      indexPanel.addEventListener('pointerleave', function (event) {
+        if (event.pointerType === 'touch') return;
+        indexHovered = false;
+        hideIndexLater(900);
+      });
+      indexPanel.addEventListener('focusin', function () { clearTimeout(indexTimer); });
+      indexPanel.addEventListener('focusout', function () { hideIndexLater(900); });
       wrapper.addEventListener('pointerdown',function(){indexKeyboard=false;},{passive:true});
-      wrapper.addEventListener('keydown',function(event){indexKeyboard=true;if(event.key==='Escape'&&indexOpen&&(indexPanel.contains(event.target)||event.target===indexToggle)){event.preventDefault();event.stopPropagation();setIndex(false,true);}});
+      wrapper.addEventListener('keydown',function(event){indexKeyboard=true;if(event.key==='Escape'&&indexOpen&&indexPanel.contains(event.target)){event.preventDefault();event.stopPropagation();setIndex(false,true);}});
       node.addEventListener('pointerdown',function(){setIndex(false,true);},{passive:true});
     }
     var empty = el('div','fntm-map-empty'); empty.hidden=true; node.parentNode.appendChild(empty);
@@ -199,44 +232,82 @@
     var detailClose = el('button', 'fntm-detail-close', '×'); detailClose.type = 'button'; detailClose.setAttribute('aria-label', '关闭地点详情');
     var detailBody = el('div', 'fntm-map-detail-body'); detailBody.setAttribute('aria-live', 'polite');
     detailPanel.append(detailClose, detailBody); node.parentNode.appendChild(detailPanel);
-    function clearDetail() { detailPanel.hidden = true; detailPanel.removeAttribute('data-place-id'); if (focusMarker && map) map.removeLayer(focusMarker); focusMarker = null; }
-    detailClose.addEventListener('click', function () { var card = cards.get(activeId), restore = detailPanel.contains(document.activeElement); setActive('', false); scheduleCities(); if (restore && card) { setIndex(true); card.querySelector('button').focus({ preventScroll: true }); } });
-    function state(name,text) { wrapper.dataset.mapState=name;if(status)status.hidden=!text;if(statusText)statusText.textContent=text||'';if(retry)retry.hidden=!tiles;if(browse)browse.hidden=!!map; }
+    function clearDetail() {
+      detailPanel.hidden = true;
+      detailPanel.removeAttribute('data-place-id');
+      if (focusMarker && map) map.removeLayer(focusMarker);
+      focusMarker = null;
+      syncIndexToggle();
+    }
+    function closePlace() {
+      clearTimeout(searchTimer);
+      if (search) search.value = '';
+      if (/^#place-\d+$/.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
+      setIndex(false, true);
+      if (list) list.scrollTop = 0;
+      render(true, true);
+      if (map) node.focus({preventScroll: true});
+    }
+    detailClose.addEventListener('click', closePlace);
+    detailPanel.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closePlace();
+      }
+    });
+    function state(name,text) { wrapper.dataset.mapState=name;if(status)status.hidden=!text;if(statusText)statusText.textContent=text||'';if(browse)browse.hidden=!!map; }
     function setActive(id,scroll) {
       activeId=String(id||'');
       if (!activeId) clearDetail();
       if (previousActive && previousActive!==activeId) {
         var old=cards.get(previousActive),oldMarker=markers.get(previousActive);if(old){old.classList.remove('is-active');old.querySelector('button').setAttribute('aria-pressed','false');}if(oldMarker&&oldMarker.getElement())oldMarker.getElement().classList.remove('is-active');
       }
-      if(scroll&&activeId){var index=visible.findIndex(function(p){return String(p.id)===activeId;});if(index>=0&&(index<offset||index>=offset+pageSize)){offset=Math.floor(index/pageSize)*pageSize;renderList();}}
+      if (scroll && activeId) {
+        var index = visible.findIndex(function(p){return String(p.id)===activeId;});
+        if (index >= 0 && (index < offset || index >= offset + pageSize)) {
+          offset = Math.floor(index / pageSize) * pageSize;
+          indexDirty = true;
+          if (!indexEnabled || indexOpen) renderList();
+        }
+      }
       var card=cards.get(activeId),marker=markers.get(activeId);if(card){card.classList.add('is-active');card.querySelector('button').setAttribute('aria-pressed','true');if(scroll&&card.isConnected&&list){var box=card.getBoundingClientRect(),area=list.getBoundingClientRect();if(box.top<area.top)list.scrollTop-=area.top-box.top;else if(box.bottom>area.bottom)list.scrollTop+=box.bottom-area.bottom;}}if(marker&&marker.getElement())marker.getElement().classList.add('is-active');previousActive=activeId;
     }
     function selectPoint(point) {
-      if(!visibleIds.has(String(point.id))){if(search)search.value='';if(country)country.value='';if(year)year.value='';render(false);}
-      setActive(point.id,true);wrapper.dataset.view='map';if(!map)return;setIndex(false,true);map.stop();
+      if(!visibleIds.has(String(point.id))){if(search)search.value='';render(false);}
+      setActive(point.id,true);wrapper.dataset.view='map';if(!map)return;map.stop();
       var marker=getMarker(point);if(!shown.has(String(point.id))){markerLayer.addLayer(marker);shown.add(String(point.id));}
       // Move smoothly at a consistent regional scale; keep the detail card docked.
       if (focusMarker) map.removeLayer(focusMarker);
       focusMarker = window.L.marker([point.lat, point.lng], { interactive: false, keyboard: false, zIndexOffset: 1000, icon: window.L.divIcon({ className: 'fntm-div-icon fntm-focus-marker', html: '<span class="fntm-pin" aria-hidden="true"></span>', iconSize: [32, 32], iconAnchor: [16, 16] }) });
       focusMarker.bindTooltip(el('span', '', point.title), { permanent: true, direction: 'bottom', offset: [0, 10], className: 'fntm-place-label is-selected', opacity: 1, interactive: false }).addTo(map);
       detailBody.replaceChildren(popupFor(point, labels)); detailPanel.dataset.placeId = String(point.id); detailPanel.hidden = false;
+      setIndex(false, true);
       var targetZoom = Math.max(4, Math.min(map.getZoom(), 6));
       map.flyTo([point.lat, point.lng], targetZoom, { animate: !reduced, duration: .75, easeLinearity: .25 });
       scheduleCities();
     }
     function makeCard(point) {
       var id=String(point.id);if(cards.has(id))return cards.get(id);
-      var card=el('article','fntm-place-card');card.dataset.placeId=id;var button=el('button','fntm-place-select');button.type='button';button.setAttribute('aria-label','在地图中查看'+point.title);button.setAttribute('aria-pressed','false');
+      var card=el('article','fntm-place-card');card.dataset.placeId=id;var button=el('button','fntm-place-select');button.type='button';button.setAttribute('aria-label','在地图中查看'+point.title);button.setAttribute('aria-pressed',String(id===activeId));card.classList.toggle('is-active',id===activeId);
       var shape=cityShape(point.boundary);if(shape){var thumb=el('span','fntm-place-thumb fntm-city-lit');thumb.appendChild(shape);button.appendChild(thumb);}else button.appendChild(cover(point,'fntm-place-thumb'));
-      var copy=el('span','fntm-place-copy');copy.append(el('span','fntm-place-country',point.country||'TRAVEL NOTE'),el('strong','fntm-place-title',point.title),el('span','fntm-place-meta',[point.year,point.stories.length?point.stories.length+' 篇笔记':'笔记待续'].filter(Boolean).join(' · ')));button.appendChild(copy);var arrow=icon('arrow');arrow.setAttribute('class','fntm-place-arrow');button.appendChild(arrow);button.addEventListener('click',function(){selectPoint(point);});card.appendChild(button);
+      var copy = el('span', 'fntm-place-copy');
+      copy.append(
+        el('span', 'fntm-place-country', point.country || 'TRAVEL NOTE'),
+        el('strong', 'fntm-place-title', point.title),
+        el('span', 'fntm-place-meta', [point.year, point.stories.length ? point.stories.length + ' 篇笔记' : '笔记待续'].filter(Boolean).join(' · '))
+      );
+      button.appendChild(copy);
+      button.addEventListener('click', function () { selectPoint(point); });
+      card.appendChild(button);
       if(point.stories.length){var link=el('a','fntm-place-story',point.stories[0].title);link.href=point.stories[0].url;card.appendChild(link);}else card.appendChild(el('span','fntm-place-story fntm-place-unlinked',labels.noPosts||'笔记待续。'));cards.set(id,card);return card;
     }
-    function noResults(){var box=el('div','fntm-place-empty');box.appendChild(el('p','',points.length?'暂时没有匹配的足迹。':'旅程尚未落笔。'));if(points.length){var clear=el('button','fntm-filter-reset','清除筛选');clear.type='button';clear.addEventListener('click',function(){if(search)search.value='';if(country)country.value='';if(year)year.value='';render(true);});box.appendChild(clear);}return box;}
+    function noResults(){var box=el('div','fntm-place-empty');box.appendChild(el('p','',points.length?'暂时没有匹配的足迹。':'旅程尚未落笔。'));if(points.length){var clear=el('button','fntm-filter-reset','清除搜索');clear.type='button';clear.addEventListener('click',function(){if(search)search.value='';render(true);});box.appendChild(clear);}return box;}
     function renderList(){
       if(!list)return;var fragment=document.createDocumentFragment();visible.slice(offset,offset+pageSize).forEach(function(p){fragment.appendChild(makeCard(p));});
       if(!visible.length)fragment.appendChild(noResults());
       if(visible.length>pageSize){var pages=el('nav','fntm-index-pages');pages.setAttribute('aria-label','地点分页');[[-pageSize,'上一组'],[pageSize,'下一组']].forEach(function(item){var b=el('button','',item[1]);b.type='button';b.disabled=offset+item[0]<0||offset+item[0]>=visible.length;b.addEventListener('click',function(){offset+=item[0];renderList();list.scrollTop=0;});pages.appendChild(b);});pages.insertBefore(el('small','',(offset+1)+'–'+Math.min(offset+pageSize,visible.length)),pages.lastChild);fragment.appendChild(pages);}
       list.replaceChildren(fragment);
+      indexDirty = false;
     }
     function getMarker(point){
       var id=String(point.id);if(markers.has(id))return markers.get(id);
@@ -250,7 +321,7 @@
       function chunk(){if(ticket!==epoch)return;var until=performance.now()+6,batch=[];do{if(index>=queue.length)break;var point=queue[index++],id=String(point.id);batch.push(getMarker(point));shown.add(id);}while(performance.now()<until);if(markerLayer.addLayers)markerLayer.addLayers(batch);else batch.forEach(function(m){markerLayer.addLayer(m);});if(index<queue.length)window.setTimeout(chunk,8);else wrapper.dataset.markersReady='1';}
       wrapper.dataset.markersReady='0';if(queue.length)chunk();else wrapper.dataset.markersReady='1';
     }
-    function regionStyle(feature){var visited=visitedRegions.has(feature.properties.id);return {color:visited?'#a59d89':'#d9dadd',weight:visited?.8:.55,fillColor:visited?'#bcb39d':'#eeeeef',fillOpacity:detailed?(visited?.24:0):1,opacity:detailed?(visited?.65:.15):1,interactive:false};}
+    function regionStyle(feature){var visited=visitedRegions.has(feature.properties.id);return {color:visited?'#a59d89':'#d9dadd',weight:visited?.8:.55,fillColor:visited?'#bcb39d':'#eeeeef',fillOpacity:1,opacity:1,interactive:false};}
     var visitedRegions=new Set(), regionMarkers=new Map(), countryIndex=0, countryTimer=null, mapAlive=true;
     // Keep controls and navigation responsive while the complete atlas is drawn.
     function loadCountries() {
@@ -265,12 +336,12 @@
       if(countryIndex<atlas.length)countryTimer=window.setTimeout(loadCountries,0);
       else wrapper.dataset.regionsReady='1';
     }
-    function paintRegions(){visitedRegions=new Set(visible.map(function(p){return p.region;}).filter(Boolean));wrapper.dataset.visitedRegions=Array.from(visitedRegions).join(',');if(regionCount)regionCount.textContent=visitedRegions.size?visitedRegions.size+' 个区域':'';if(countries)countries.setStyle(regionStyle);}
+    function paintRegions(){visitedRegions=new Set(visible.map(function(p){return p.region;}).filter(Boolean));wrapper.dataset.visitedRegions=Array.from(visitedRegions).join(',');if(countries)countries.setStyle(regionStyle);}
     function updateRegionNames() {
       if (!map || !nameLayer) return;
-      if (detailed) { nameLayer.clearLayers(); regionMarkers.clear(); return; }
       var nextNames=new Set();
       var size = map.getSize(), rect = node.getBoundingClientRect(), occupied = [];
+      var labelSize = parseFloat(getComputedStyle(wrapper).getPropertyValue('--fntm-region-font')) || 11;
       node.querySelectorAll('.leaflet-marker-icon:not(.fntm-region-label),.fntm-place-label').forEach(function (element) {
         var b = element.getBoundingClientRect(); if (b.width && b.height) occupied.push([b.left - rect.left - 4, b.top - rect.top - 4, b.right - rect.left + 4, b.bottom - rect.top + 4]);
       });
@@ -279,7 +350,7 @@
         return { region: region, area: Math.abs((z.x - a.x) * (z.y - a.y)), width: Math.abs(z.x - a.x), visited: visitedRegions.has(region.id) };
       }).sort(function (a, b) { return Number(b.visited) - Number(a.visited) || b.area - a.area; });
       candidates.forEach(function (item) {
-        var region = item.region, width = Math.max(28, Array.from(region.label).length * 11 + 8), height = 18;
+        var region = item.region, width = Math.max(28, Array.from(region.label).length * labelSize + 8), height = labelSize + 7;
         if (!item.visited && (item.area < width * height * 1.3 || item.width < width)) return;
         var point = map.latLngToContainerPoint(region.labelAnchor.latlng), placement = null;
         var offsets = item.visited ? [[0, 0], [0, 26], [0, -26], [-30, 0], [30, 0]] : [[0, 0]];
@@ -291,13 +362,13 @@
         if (placement) {
           nextNames.add(region.id);
           var cached=regionMarkers.get(region.id), nextIcon=null;
-          if(!cached||cached.visited!==item.visited)nextIcon=window.L.divIcon({className:'fntm-region-label'+(item.visited?' is-visited':''),html:el('span','',region.label),iconSize:[width,height],iconAnchor:[width/2,height/2]});
+          if(!cached||cached.visited!==item.visited||cached.size!==labelSize)nextIcon=window.L.divIcon({className:'fntm-region-label'+(item.visited?' is-visited':''),html:el('span','',region.label),iconSize:[width,height],iconAnchor:[width/2,height/2]});
           if(!cached){
-            cached={marker:window.L.marker(placement,{pane:'fntm-names',interactive:false,keyboard:false,icon:nextIcon}).addTo(nameLayer),visited:item.visited};
+            cached={marker:window.L.marker(placement,{pane:'fntm-names',interactive:false,keyboard:false,icon:nextIcon}).addTo(nameLayer),visited:item.visited,size:labelSize};
             regionMarkers.set(region.id,cached);
           }else{
             cached.marker.setLatLng(placement);
-            if(nextIcon){cached.marker.setIcon(nextIcon);cached.visited=item.visited;}
+            if(nextIcon){cached.marker.setIcon(nextIcon);cached.visited=item.visited;cached.size=labelSize;}
           }
         }
       });
@@ -309,29 +380,43 @@
       if(!map||!cityLayer)return;var next=new Map();if(map.getZoom()>=4){var viewport=map.getBounds().pad(.15);visible.filter(function(p){return p.boundary&&viewport.contains([p.lat,p.lng]);}).slice(0,32).forEach(function(p){var id=String(p.id),layer=cityCache.get(id);if(!layer){layer=window.L.geoJSON(p.boundary,{interactive:false,pane:'fntm-cities',style:{color:'#91815e',weight:1,fillColor:'#b9a883',fillOpacity:.48}});cityCache.set(id,layer);}next.set(id,layer);if(!citiesShown.has(id))cityLayer.addLayer(layer);});}citiesShown.forEach(function(layer,id){if(!next.has(id))cityLayer.removeLayer(layer);});citiesShown=next;wrapper.dataset.visibleCities=String(next.size);
     }
     function scheduleCities(){if(boundaryFrame)cancelAnimationFrame(boundaryFrame);boundaryFrame=requestAnimationFrame(updateCities);}
-    function fit(force){if(!map||(!force&&settings.fitBounds===false))return;map.stop();map.invalidateSize({pan:true});var padding=map.getSize().x<600?[32,40]:[56,44];if(visible.length>1)map.fitBounds(visible.map(function(p){return [p.lat,p.lng];}),{padding:padding,maxZoom:6,animate:false});else if(visible.length===1)map.setView([visible[0].lat,visible[0].lng],Math.max(zoom,7),{animate:false});else map.setView(center,zoom,{animate:false});}
-    function render(shouldFit){
-      ++epoch;offset=0;setActive('',false);if(map)map.closePopup();var c=country?country.value:'',y=year?year.value:'',q=search?search.value.trim().toLocaleLowerCase():'';
-      visible=points.filter(function(p){return (!c||p.country===c)&&(!y||p.year===y)&&(!q||p.searchText.indexOf(q)!==-1);});visibleIds=new Set(visible.map(function(p){return String(p.id);}));renderList();paintRegions();if(count)count.textContent=visible.length+' / '+points.length+' 处地点';empty.hidden=visible.length>0;empty.replaceChildren();if(!visible.length)empty.appendChild(noResults());syncMarkers(epoch);if(shouldFit)fit(false);scheduleCities();
+    function fit(animate) {
+      if (!map) return;
+      map.stop();
+      map.invalidateSize({pan:false});
+      var motion = animate && !reduced;
+      var options = {animate:motion, duration:.42};
+      if (settings.fitBounds === false || !visible.length) {
+        map.setView(center, zoom, options);
+      } else if (visible.length === 1) {
+        map.setView([visible[0].lat,visible[0].lng], Math.max(zoom,7), options);
+      } else {
+        var bounds = visible.map(function (point) { return [point.lat,point.lng]; });
+        var padding = map.getSize().x < 600 ? [32,40] : [56,44];
+        var fitOptions = Object.assign({padding:padding,maxZoom:6}, options);
+        if (motion) map.flyToBounds(bounds, fitOptions);
+        else map.fitBounds(bounds, fitOptions);
+      }
     }
-    function creditLink(text,url){var link=el('a','',text);link.href=url;link.target='_blank';link.rel='noopener noreferrer';return link;}
-    function updateAttribution(){
-      if(osmCredit)osmCredit.hidden=!hasBoundaries&&!detailed;
-      if(detailCredit){detailCredit.replaceChildren();detailCredit.hidden=!detailed;if(detailed){if(config.token){detailCredit.append(creditLink('© Mapbox','https://www.mapbox.com/about/maps/'),creditLink('Improve this map','https://apps.mapbox.com/feedback/'));}else detailCredit.appendChild(creditLink('© CARTO','https://carto.com/attributions'));}}
-      if(detailed&&config.token&&!mapboxLogo){mapboxLogo=creditLink('','https://www.mapbox.com/about/maps/');mapboxLogo.className='fntm-mapbox-logo';var image=el('img');image.src=safeURL(config.logoUrl);image.alt='Mapbox';image.width=88;image.height=23;image.decoding='async';mapboxLogo.appendChild(image);node.parentNode.appendChild(mapboxLogo);}
-      if(mapboxLogo)mapboxLogo.hidden=!detailed;
-    }
-    function setDetail(enabled){
-      detailed=enabled;if(detail)detail.setAttribute('aria-pressed',String(enabled));wrapper.classList.toggle('is-detailed',enabled);if(countries)countries.setStyle(regionStyle);clearTimeout(tileTimer);updateAttribution();
+    function render(shouldFit, animate) {
+      ++epoch;
+      offset = 0;
+      setActive('', false);
+      var q = search ? search.value.trim().toLocaleLowerCase() : '';
+      visible = q ? points.filter(function (point) { return point.searchText.includes(q); }) : points;
+      visibleIds = new Set(visible.map(function (point) { return String(point.id); }));
+      indexDirty = true;
+      if (!indexEnabled || indexOpen) renderList();
+      paintRegions();
+      empty.hidden = visible.length > 0;
+      empty.replaceChildren();
+      if (!visible.length) empty.appendChild(noResults());
+      syncMarkers(epoch);
+      if (shouldFit) fit(animate);
       scheduleCities();
-      if(!map)return;if(!enabled){if(tiles)map.removeLayer(tiles);state('ready','');return;}
-      if(!tiles){var url,options={maxZoom:19,updateWhenIdle:true,keepBuffer:1,className:'fntm-tile-layer'};if(config.token){var style=String(config.style||'mapbox/light-v11').replace(/[^A-Za-z0-9_/-]/g,'');url='https://api.mapbox.com/styles/v1/'+style+'/tiles/256/{z}/{x}/{y}?access_token='+encodeURIComponent(config.token);}else{url='https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png';options.subdomains='abcd';}tiles=window.L.tileLayer(url,options);tiles.on('tileload',function(){if(detailed){clearTimeout(tileTimer);state('ready','');}});}
-      state('loading','详细底图正在展开…');tiles.addTo(map);tileTimer=setTimeout(function(){setDetail(false);state('ready','详细底图暂不可用，足迹地图仍可浏览。');},8000);
     }
-    function addOptions(select,values,reverse){if(!select)return;values.sort(function(a,b){return a.localeCompare(b,undefined,{numeric:true});});if(reverse)values.reverse();values.forEach(function(v){var option=el('option','',v);option.value=v;select.appendChild(option);});}
-    addOptions(country,Array.from(new Set(points.map(function(p){return p.country;}).filter(Boolean))),false);addOptions(year,Array.from(new Set(points.map(function(p){return p.year;}).filter(Boolean))),true);
     try{if(window.L){
-      map=window.L.map(node,{scrollWheelZoom:false,worldCopyJump:true,zoomControl:false,attributionControl:false,minZoom:0,maxZoom:19,zoomSnap:.25,zoomDelta:.5,preferCanvas:true,zoomAnimation:!reduced,fadeAnimation:false}).setView(center,zoom);window.L.control.zoom({position:'topright'}).addTo(map);
+      map=window.L.map(node,{scrollWheelZoom:false,worldCopyJump:true,zoomControl:false,attributionControl:false,minZoom:0,maxZoom:19,zoomSnap:.25,zoomDelta:.5,preferCanvas:true,zoomAnimation:!reduced,fadeAnimation:false}).setView(center,zoom);window.L.control.zoom({position:'topright'}).addTo(map);node.setAttribute('tabindex','0');
       var atlasPane=map.createPane('fntm-atlas');atlasPane.style.zIndex='250';atlasPane.style.pointerEvents='none';map.createPane('fntm-cities').style.zIndex='410';
       var namesPane = map.createPane('fntm-names'); namesPane.style.zIndex = '450'; namesPane.style.pointerEvents = 'none'; nameLayer = window.L.layerGroup().addTo(map);
       wrapper.dataset.regionsReady=atlas.length?'0':'1';
@@ -340,11 +425,11 @@
       markerLayer=settings.cluster!==false&&window.L.markerClusterGroup?window.L.markerClusterGroup({maxClusterRadius:Number(config.clusterRadius||55),showCoverageOnHover:false,spiderfyOnMaxZoom:true,animate:!reduced,animateAddingMarkers:false,removeOutsideVisibleBounds:true}):window.L.layerGroup();markerLayer.addTo(map);map.on('moveend zoomend',scheduleCities);state('ready','');
     }else state('unavailable','地图暂时未能展开，足迹索引仍可浏览。');}catch(e){if(map)map.remove();map=null;markerLayer=null;state('unavailable','地图暂时未能展开，足迹索引仍可浏览。');}
     prepareIndex();
-    if(country)country.addEventListener('change',function(){clearTimeout(searchTimer);render(true);});if(year)year.addEventListener('change',function(){clearTimeout(searchTimer);render(true);});if(search){search.addEventListener('input',function(){clearTimeout(searchTimer);searchTimer=setTimeout(function(){setIndex(!!search.value.trim(),true);render(false);},120);});search.addEventListener('keydown',function(e){if(e.key==='Escape'){search.value='';clearTimeout(searchTimer);setIndex(false,true);render(true);}});}
-    if(reset)reset.addEventListener('click',function(){setActive('',false);if(map)map.closePopup();fit(true);});if(detail)detail.addEventListener('click',function(){setDetail(!detailed);});if(retry)retry.addEventListener('click',function(){setDetail(true);});if(browse)browse.addEventListener('click',function(){wrapper.dataset.view='list';});
+    if(search){search.addEventListener('input',function(){clearTimeout(searchTimer);searchTimer=setTimeout(function(){render(false);setIndex(!!search.value.trim(),true);},120);});search.addEventListener('keydown',function(e){if(e.key==='Escape'){search.value='';clearTimeout(searchTimer);setIndex(false,true);render(true);}});}
+    if(browse)browse.addEventListener('click',function(){wrapper.dataset.view='list';});
     var size='';function resize(){if(resizeFrame)cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(function(){var next=node.clientWidth+'x'+node.clientHeight;if(map&&next!==size){size=next;map.invalidateSize({pan:true});}});}if(map&&window.ResizeObserver)new ResizeObserver(resize).observe(node);else window.addEventListener('resize',resize,{passive:true});
     render(true);resize();if(countries)countryTimer=window.setTimeout(loadCountries,0);function openLinked(){var match=/^#place-(\d+)$/.exec(location.hash),point=match&&byId.get(match[1]);if(point)selectPoint(point);}window.addEventListener('hashchange',openLinked);openLinked();
-    window.addEventListener('pagehide',function(){mapAlive=false;epoch++;clearTimeout(indexTimer);clearTimeout(countryTimer);countryTimer=null;clearTimeout(searchTimer);clearTimeout(tileTimer);cancelAnimationFrame(resizeFrame);cancelAnimationFrame(boundaryFrame);});
+    window.addEventListener('pagehide',function(){mapAlive=false;epoch++;clearTimeout(indexTimer);clearTimeout(countryTimer);countryTimer=null;clearTimeout(searchTimer);cancelAnimationFrame(resizeFrame);cancelAnimationFrame(boundaryFrame);});
     window.addEventListener('pageshow',function(event){if(!event.persisted)return;mapAlive=true;if(countries&&countryIndex<atlas.length)loadCountries();syncMarkers(epoch);resize();scheduleCities();setIndex(!!(search&&search.value.trim()),true);});
   }
   function start(){document.querySelectorAll('.fntm-map-wrap').forEach(init);}
